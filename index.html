@@ -30,14 +30,40 @@
       <path d="M0 492Q670 702 1440 508V840H0Z"/>
     </g>
   </svg>
-  <div class="intro"><small>春ノ木村　 /　 HARUNOKI VALLEY</small><div>Last Bus Café</div><span>Opening the café…</span></div>
+  <div class="intro"><small>春ノ木村　 /　 HARUNOKI VALLEY</small><div>Last Bus Café</div><span>Opening the upstairs shutters…</span></div>
 </div>
+
+<!-- Live opening morning title screen floating over the real upstairs window -->
+<div id="intro" hidden>
+  <div class="introCard">
+    <small>春ノ木喫茶　 /　 FIRST MORNING</small>
+    <h1>Last Bus Café</h1>
+    <p id="introLead">You moved upstairs above the café at the end of the mountain route. Down below, the first bus idles by the shelter. Your puppy is asleep on one of your slippers.</p>
+    <div class="introBtns">
+      <button id="startBtn" class="primaryBtn">Begin first morning</button>
+      <button id="freshBtn" class="ghostBtn" hidden>Start fresh</button>
+    </div>
+  </div>
+</div>
+
+<!-- Sleep / day transition overlay -->
+<div id="dayFade" hidden>
+  <div class="dayCard">
+    <small>春ノ木村　 /　 MORNING</small>
+    <h2 id="dayTitle">Day 2</h2>
+    <ul id="dayNotes"></ul>
+    <button id="wakeBtn" class="primaryBtn">Wake up</button>
+  </div>
+</div>
+
 <div id="hud">
   <div class="header">
-    <button id="season" title="Season calendar (J)"><b id="seal"></b><span><strong id="seasonName"></strong><span class="meter"><i id="progress"></i></span></span></button>
+    <button id="season" title="Notebook &amp; seasons (Tab)"><b id="seal"></b><span><strong id="seasonName"></strong><span class="meter"><i id="progress"></i></span></span></button>
     <div class="headerRight">
-      <button id="muteBtn" title="Toggle sound (V)" aria-label="Toggle sound">Sound on　·　V</button>
+      <span id="dayBadge">Day 1</span>
+      <button id="muteBtn" title="Toggle sound (V)" aria-label="Toggle sound">Sound on · V</button>
       <button id="timeButton" title="Change light (T)"></button>
+      <button id="pauseBtn" title="Pause &amp; settings (Esc)" aria-label="Pause and settings">Esc</button>
     </div>
   </div>
   <div class="comp"><div id="scale"></div><span id="bearing">N</span><div id="waypoint" hidden><span id="needle">↑</span> <span id="destination"></span></div></div>
@@ -45,69 +71,111 @@
   <div id="dot"></div>
   <div class="location">
     <div class="ey">春ノ木村　 /　 HARUNOKI VALLEY</div>
-    <h1 id="place">Last Bus Café</h1>
+    <h1 id="place">Upstairs Loft</h1>
   </div>
+
+  <!-- Handlebar speedometer shown only while riding the scooter -->
+  <div id="speedo" hidden aria-label="Scooter speedometer">
+    <svg viewBox="0 0 110 76" width="110" height="76">
+      <path d="M16 62 A42 42 0 1 1 94 62" fill="none" stroke="#203a4855" stroke-width="6" stroke-linecap="round"/>
+      <path d="M16 62 A42 42 0 1 1 94 62" fill="none" stroke="#b83c28" stroke-width="3" stroke-dasharray="14 140" stroke-linecap="round"/>
+      <line id="speedNeedle" x1="55" y1="58" x2="55" y2="20" stroke="#b83c28" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="55" cy="58" r="5" fill="#203a48"/>
+    </svg>
+    <div class="speedText"><strong id="speedValue">0</strong><span>km/h</span></div>
+    <div class="speedMeta" id="speedMeta"></div>
+  </div>
+
   <div class="footer">
     <div id="help"></div>
     <div class="actions">
-      <button id="service">O　·　Open café</button>
-      <button id="readNote">N　·　Fumi’s note</button>
-      <button id="callDog">P　·　Whistle</button>
+      <button id="stairsBtn" hidden>↓ Go downstairs</button>
+      <button id="service">O · Open café</button>
+      <button id="callDog">P · Whistle</button>
+      <button id="photoBtn">K · Photo</button>
       <button id="mapBtn"><kbd>M</kbd> Map</button>
-      <button id="journalBtn"><kbd>J</kbd> Seasons</button>
+      <button id="journalBtn"><kbd>Tab</kbd> Notebook</button>
       <button id="controlBtn" aria-label="Controls" title="Controls (?)">?</button>
     </div>
   </div>
 </div>
+
+<!-- Camera flash feedback -->
+<div id="flash" hidden></div>
+
 <dialog id="note" aria-label="Fumi’s note">
-  <small>春ノ木喫茶　 ·　 A NOTE FROM FUMI</small>
-  <p>Do you remember the rainy afternoon you rode the bus all the way up here? I kept your cup on the shelf.</p>
-  <p>Nao drives the first bus. She takes her coffee black. If you keep the curtain down, she brings a flask.</p>
+  <small>春ノ木喫茶　 ·　 TUCKED UNDER THE TILL</small>
+  <p>The first driver usually takes hers black. If the curtain’s down, she brings a flask.</p>
   <p>The back step sticks when it rains. Lift it a little.</p>
-  <p>Enjoy your year up here.<br>— Fumi <span>文</span></p>
-  <button id="foldNote">Fold note　[N]</button>
+  <p>Two clean cups and a tin of roasted coffee are on the shelf. Enjoy your year up here.<br>— Fumi <span>文</span></p>
+  <button id="foldNote">Fold note　[E]</button>
 </dialog>
+
+<!-- Handwritten village favor board -->
+<dialog id="board" aria-label="Village favor board">
+  <header><span>回覧板　 /　 BUS-STOP FAVOR BOARD</span><button id="closeBoard" aria-label="Close board">×</button></header>
+  <div id="boardBody"></div>
+  <footer><span>Accepted favors slip into your pocket notebook.</span><button id="boardDone">Step back</button></footer>
+</dialog>
+
+<!-- Folded bus-route map (rises into the lower half of the view!) & Notebook -->
 <dialog id="paper" aria-label="Harunoki field guide">
   <header><span>春ノ木村　 /　 FIELD GUIDE</span><button id="closeMap" aria-label="Close field guide">×</button></header>
   <nav aria-label="Field guide pages">
-    <button data-page="map">Trail map</button><button data-page="calendar">Seasons</button><button data-page="controls">Controls</button>
+    <button data-page="map">Bus-route map</button>
+    <button data-page="notebook">Notebook</button>
+    <button data-page="calendar">Seasons</button>
+    <button data-page="controls">Controls</button>
   </nav>
   <section id="map" class="sheet">
-    <svg viewBox="-57 -99 120 126" id="chart" role="img" aria-label="North up map of Harunoki village, cedar trail, café and cliff. Select a destination from the list.">
+    <svg viewBox="-40 -95 85 114" id="chart" role="img" aria-label="North up bus-route map of Harunoki Valley">
       <defs>
-        <pattern id="contour" width="11" height="18" patternUnits="userSpaceOnUse"><path d="M5 0Q-1 4 5 9T5 18" fill="none" stroke="#779077" stroke-opacity=".27" stroke-width=".32"/></pattern>
-        <pattern id="mist" width="12" height="8" patternUnits="userSpaceOnUse"><path d="M1 3h6M5 5h5" stroke="#ffedc7" stroke-opacity=".57" stroke-width=".42"/></pattern>
+        <pattern id="contour" width="11" height="18" patternUnits="userSpaceOnUse"><path d="M5 0Q-1 4 5 9T5 18" fill="none" stroke="#779077" stroke-opacity=".28" stroke-width=".32"/></pattern>
+        <pattern id="mist" width="12" height="8" patternUnits="userSpaceOnUse"><path d="M1 3h6M5 5h5" stroke="#ffedc7" stroke-opacity=".55" stroke-width=".42"/></pattern>
         <path id="fir" d="M0 0v-1m-2 0h4L.78-3H1.5L0-6-1.5-3H-.8Z" stroke-width=".27" stroke="currentColor" fill="currentColor"/>
       </defs>
-      <rect x="-57" y="-99" width="120" height="126" fill="#e4deb9"/>
-      <rect x="-57" y="-99" width="120" height="126" fill="url(#contour)"/>
-      <g id="trees"></g>
-      <polygon id="mapCliff" fill="#8ab3aa" stroke="#446f61" stroke-width=".83"/>
-      <use href="#mapCliff" fill="url(#mist)" style="opacity:.28"/>
+      <rect x="-40" y="-95" width="85" height="114" fill="#ece2c4"/>
+      <rect x="-40" y="-95" width="85" height="114" fill="url(#contour)"/>
+      <polygon id="mapCliff" fill="#89aeb0" stroke="#3c6066" stroke-width=".75"/>
       <polygon id="mapFog" fill="url(#mist)"/>
-      <path id="route" fill="none" stroke="#bc8752" stroke-width="3.8" stroke-linecap="round"/>
-      <use href="#route" style="stroke:#fff1c6;stroke-width:1.2"/>
+      <g id="trees"></g>
+      <path id="creekLine" fill="none" stroke="#3f8fa6" stroke-width="2.1" stroke-linecap="round"/>
+      <path id="routeLoop" fill="none" stroke="#9e6d43" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+      <path id="routeLoopInner" fill="none" stroke="#f7ebd0" stroke-width="1.05" stroke-linejoin="round" stroke-linecap="round"/>
       <g id="paths"></g>
-      <g id="buildings" fill="#8c5540" stroke="#faf0cd" stroke-width=".5"></g>
+      <g id="buildings" fill="#8a503a" stroke="#faf0cd" stroke-width=".45"></g>
       <g id="markers"></g>
       <g class="mapLabels">
-        <text x="-2" y="-91" text-anchor="middle">Harunoki</text>
-        <text x="-30" y="-24" transform="rotate(-70 -30 -24)" class="waterText">Cliff edge</text>
-        <text x="13" y="-19">Cedar trail</text>
-        <text x="8" y="9">Last Bus Café</text>
+        <text x="0" y="-88" text-anchor="middle">Harunoki</text>
+        <text x="-27" y="-22" transform="rotate(-70 -27 -22)" class="waterText">Cliff edge</text>
+        <text x="25" y="-33" text-anchor="middle">Greenhouse</text>
+        <text x="28" y="3" text-anchor="middle">Cedar ridge</text>
+        <text x="-16" y="-75" text-anchor="middle">Bathhouse</text>
+        <text x="1" y="14" text-anchor="middle">Last Bus Café</text>
       </g>
-      <g transform="translate(51 -86)" fill="#264c44"><text y="-3" text-anchor="middle" font-size="4">N</text><path d="M0 0l2.3 9L0 7-2.3 9Z"/></g>
-      <g stroke="#314d41" stroke-width=".5" fill="none"><path d="M36 17v2h10v-2"/></g>
-      <text x="41" y="15" text-anchor="middle" font-size="3.2">10 m</text>
-      <circle id="targetRing" r="5.2" fill="none" stroke="#b44a29" stroke-width=".7" stroke-dasharray="1.6 1" visibility="hidden"/>
-      <g id="pin"><circle r="4.35" fill="#fffcdf" stroke="#254e46" stroke-width=".55"/><path d="M0 -3.6L2.48 2.5 0 1.3-2.48 2.5Z" fill="#ba3d22"/></g>
+      <g transform="translate(36 -83)" fill="#203a48"><text y="-3" text-anchor="middle" font-size="3.6">N</text><path d="M0 0l2.1 7.6L0 5.8-2.1 7.6Z"/></g>
+      <circle id="targetRing" r="4.6" fill="none" stroke="#b83c28" stroke-width=".75" stroke-dasharray="1.4 1" visibility="hidden"/>
+      <g id="scooterPin" visibility="hidden"><rect x="-1.6" y="-1.6" width="3.2" height="3.2" rx=".6" fill="#b83c28" stroke="#fff7df" stroke-width=".5"/></g>
+      <g id="busPin"><circle r="1.7" fill="#b83c28" stroke="#ffe7b0" stroke-width=".45"/></g>
+      <g id="pin"><circle r="3.4" fill="#fffcdf" stroke="#203a48" stroke-width=".55"/><path d="M0 -2.8L2.0 2.0 0 1.0-2.0 2.0Z" fill="#b83c28"/></g>
     </svg>
     <div class="directory">
       <h2>Harunoki Valley</h2>
       <div class="mapHint" id="mapHint">Select a stop to guide your compass.</div>
       <div id="places"></div>
+      <div class="mapLegend"><span><i></i> Red dot: bus</span><span><i class="sq"></i> Square: scooter</span></div>
       <button id="unpin" hidden>Clear waypoint</button>
     </div>
+  </section>
+  <section id="notebook" class="sheet" hidden>
+    <h2>Pocket notebook</h2>
+    <div id="pantryStrip"></div>
+    <h3>Favors</h3>
+    <div id="favorNotes"></div>
+    <h3>People of Harunoki</h3>
+    <div id="peopleNotes"></div>
+    <h3>Ridge photographs</h3>
+    <div id="photoGallery"></div>
   </section>
   <section id="calendar" class="sheet" hidden>
     <h2>A year in Harunoki</h2>
@@ -115,12 +183,36 @@
     <div id="seasonStatus"></div>
     <div class="calendarLine"><div id="yearTrack"></div></div>
     <div id="skyChoices" aria-label="Lighting"></div>
-    <p>Each season lasts 12 minutes of play. Choose a season to start it now. Time rests while the guide is open.</p>
+    <p>Each season lasts 12 minutes of play, or advances gently every few sleeps. Time rests while the notebook is open.</p>
   </section>
   <section id="controls" class="sheet" hidden>
     <h2>Life on the ridge</h2>
     <div id="bindings"></div>
-    <p>Click the view to look around. Press Esc to free the cursor, or drag to look without locking it.</p>
+    <p>Click the view to look around freely, or drag without locking. Head bob starts off and can be toggled from Pause (Esc).</p>
   </section>
   <footer><span id="guideLocation"></span><button id="resume">Back to the valley　↵</button></footer>
-</dialog><script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script><script type="module" src="src/game.js"></script></body></html>
+</dialog>
+
+<!-- Escape pause & accessibility settings -->
+<dialog id="pause" aria-label="Pause and settings">
+  <header><span>LAST BUS CAFÉ　 /　 PAUSED</span><button id="closePause" aria-label="Resume">×</button></header>
+  <div class="pauseBody">
+    <div class="saveRow"><span id="saveStatus">Saved · Day 1</span><button id="saveNowBtn">Save now</button></div>
+    <label class="settingRow checkRow airRow"><span><strong>MacBook Air Mode</strong><small>Cool &amp; smooth: direct rendering, 60 FPS cap, 1.0× DPR, chunked grass, GPU rain, fewer lights &amp; idle freeze</small></span><input id="airCheck" type="checkbox" checked></label>
+    <label class="settingRow"><span>Camera sensitivity</span><input id="sensRange" type="range" min="0.4" max="2.2" step="0.1" value="1"><em id="sensVal">1.0×</em></label>
+    <label class="settingRow"><span>Field of view</span><input id="fovRange" type="range" min="55" max="85" step="1" value="66"><em id="fovVal">66°</em></label>
+    <label class="settingRow"><span>Sound volume</span><input id="volRange" type="range" min="0" max="1" step="0.05" value="0.72"><em id="volVal">72%</em></label>
+    <label class="settingRow"><span>Frame rate cap</span><select id="fpsSelect"><option value="60">60 FPS</option><option value="30">30 FPS</option></select><em id="fpsVal">60</em></label>
+    <label class="settingRow"><span>Resolution scale</span><select id="dprSelect"><option value="1">1.0× (coolest)</option><option value="1.25">1.25× (balanced)</option><option value="1.5">1.5× (sharp)</option></select><em id="dprVal">1.5×</em></label>
+    <label class="settingRow checkRow"><span>Mute sound</span><input id="muteCheck" type="checkbox"></label>
+    <label class="settingRow checkRow"><span>Head bob (off by default)</span><input id="bobCheck" type="checkbox"></label>
+    <div class="pauseActions">
+      <button id="resetSaveBtn" class="dangerBtn">New game</button>
+      <button id="resumePauseBtn" class="primaryBtn">Resume</button>
+    </div>
+  </div>
+</dialog>
+
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module" src="src/game.js"></script>
+</body></html>

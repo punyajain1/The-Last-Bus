@@ -24,6 +24,8 @@ export function tileRoof(scene, roof, clay) {
     const shade=Math.abs(Math.sin(i*51.48+roof.position.x)*1548);
     tiles.setColorAt(i,new T.Color(palette[Math.floor(shade)%4]));
   }
+  tiles.computeBoundingSphere();
+  tiles.frustumCulled=true;
   scene.add(tiles);
 }
 
@@ -47,7 +49,12 @@ export function noren(scene){
     panels.push({panel,geometry,positions,velocity:new Float32Array(positions.count)});
   }
 
-  return (time,dt)=>{
+  let skipFrame=0;
+  return (time,dt,active=true,lite=false)=>{
+    if(!active)return;
+    // Halve cloth physics + normal recomputation cost in MacBook Air Mode (~12.5 Hz).
+    if(lite&&((skipFrame^=1)===1))return;
+    const stepDt=lite?dt*2:dt;
     for(const {panel,geometry,positions,velocity} of panels){
       const gust=.5+.5*Math.sin(time*1.6+panel*.42);
       for(let i=13;i<positions.count;i++){
@@ -55,8 +62,8 @@ export function noren(scene){
         const z=positions.getZ(i);
         const pull=positions.getZ(i-13)-z;
         const wind=gust*3.5+Math.sin(i%13*1.35+time*2+panel)*1.25;
-        velocity[i]+=(wind*drop+pull*35-z*14-velocity[i]*5)*dt;
-        const offset=z+velocity[i]*dt;
+        velocity[i]+=(wind*drop+pull*35-z*14-velocity[i]*5)*stepDt;
+        const offset=z+velocity[i]*stepDt;
         positions.setZ(i,offset);
         positions.setY(i,.44-drop*.88+offset*offset*.6);
       }
@@ -66,41 +73,63 @@ export function noren(scene){
   };
 }
 
-export function weather(scene,camera,ground){
+// GPU vertex-shader rain/snow (zero per-frame CPU loop or buffer uploads!).
+export function weather(scene,camera){
   const count=2100;
-  const particles=Array.from({length:count},()=>[Math.random(),Math.random(),Math.random()]);
+  const seeds=new Float32Array(count*6);
+  const ends=new Float32Array(count*2);
+  for(let i=0;i<count;i++){
+    const a=Math.random(),b=Math.random(),c=Math.random();
+    seeds[i*6]=a;seeds[i*6+1]=b;seeds[i*6+2]=c;
+    seeds[i*6+3]=a;seeds[i*6+4]=b;seeds[i*6+5]=c;
+    ends[i*2]=0;ends[i*2+1]=1;
+  }
   const geometry=new T.BufferGeometry();
-  const points=new T.BufferAttribute(new Float32Array(count*6),3);
-  geometry.setAttribute('position',points);
-  const rain=new T.LineSegments(geometry,new T.LineBasicMaterial({
-    color:0xbedfff,transparent:true,opacity:.32,depthWrite:false
-  }));
+  geometry.setAttribute('position',new T.BufferAttribute(new Float32Array(count*6),3));
+  geometry.setAttribute('seed',new T.BufferAttribute(seeds,3));
+  geometry.setAttribute('endFlag',new T.BufferAttribute(ends,1));
+  const uniforms={
+    uTime:{value:0},
+    uWinter:{value:0},
+    uCam:{value:camera.position},
+  };
+  const material=new T.ShaderMaterial({
+    uniforms,
+    transparent:true,
+    depthWrite:false,
+    vertexShader:`
+      attribute vec3 seed;
+      attribute float endFlag;
+      uniform float uTime,uWinter;
+      uniform vec3 uCam;
+      void main(){
+        float speed=mix(10.0,1.3,uWinter);
+        float len=mix(0.23,0.035,uWinter);
+        float x=uCam.x+mod(seed.x*24.0-uCam.x+1200.0+uTime*0.63,24.0)-12.0;
+        float z=uCam.z+mod(seed.y*24.0-uCam.z+1200.0,24.0)-12.0;
+        float y=uCam.y+6.0-mod(uTime*speed+seed.z*11.0,11.0);
+        float covered=step(abs(x),5.1)*step(0.38,z)*step(z,11.7);
+        vec3 wp=vec3(x-endFlag*0.019,y+endFlag*len,z);
+        if(covered>0.5) wp.y=-200.0;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(wp,1.0);
+      }`,
+    fragmentShader:`
+      void main(){ gl_FragColor=vec4(0.745,0.875,1.0,0.32); }`,
+  });
+  const rain=new T.LineSegments(geometry,material);
   rain.frustumCulled=false;
   scene.add(rain);
-  return (time,winter,day)=>{
+  return (time,winter,day,lite=false)=>{
     rain.visible=!day;
     if(day)return;
-    const p=camera.position;
-    for(let i=0;i<count;i++){
-      const [a,b,c]=particles[i];
-      const x=p.x+((a*24-p.x+1200+time*.63)%24)-12;
-      const z=p.z+((b*24-p.z+1200)%24)-12;
-      const y=p.y+6-((time*(winter?1.3:10)+c*11)%11);
-      const covered=Math.abs(x)<5.1&&z>.38&&z<11.7;
-      if(covered||y<ground(x,z)){
-        points.setXYZ(i*2,0,-100,0);
-        points.setXYZ(i*2+1,0,-100,0);
-        continue;
-      }
-      points.setXYZ(i*2,x,y,z);
-      points.setXYZ(i*2+1,x-.019,y+(winter?.035:.23),z);
-    }
-    points.needsUpdate=true;
+    geometry.setDrawRange(0,lite?1800:4200);
+    uniforms.uTime.value=time;
+    uniforms.uWinter.value=winter?1:0;
   };
 }
 
 export function steam(scene,x,y,z){
-  const count=80;
+  const count=56;
   const geometry=new T.BufferGeometry();
   const position=new T.BufferAttribute(new Float32Array(count*3),3);
   const age=new T.BufferAttribute(new Float32Array(count),1);
@@ -126,7 +155,9 @@ export function steam(scene,x,y,z){
   mist.position.set(x,y,z);
   mist.frustumCulled=false;
   scene.add(mist);
-  return (time,cup)=>{
+  return (time,cup,active=true)=>{
+    mist.visible=active;
+    if(!active)return;
     if(cup){
       mist.position.copy(cup);
       mist.position.y+=.095;

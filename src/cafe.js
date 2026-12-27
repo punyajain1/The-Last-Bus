@@ -127,7 +127,8 @@ export function cafe(scene, box, lettering, camera, path, ground, onEvent) {
   const ceramic = new T.CylinderGeometry(0.12, 0.101, 0.17, 32, 1, true);
   const mug = part(tray, ceramic, 0xb9cebb, 0, 0.131, 0, 1, 1, 1);
   mug.material.side = T.DoubleSide;
-  part(tray, new T.TorusGeometry(0.117, 0.006, 8, 32), 0xb9cebb, 0, 0.215, 0, 1, 1, 1).rotation.x = Math.PI / 2;
+  const mugRim = part(tray, new T.TorusGeometry(0.117, 0.006, 8, 32), 0xb9cebb, 0, 0.215, 0, 1, 1, 1);
+  mugRim.rotation.x = Math.PI / 2;
   const coffee = pot(tray, 0x432519, 0, 0.06, 0, 0.115, 0.005);
   // A brass stand holds the ceramic dripper just above the tray.
   const brewer = assembly(scene, 3.08, 1.18, 5.68);
@@ -138,7 +139,9 @@ export function cafe(scene, box, lettering, camera, path, ground, onEvent) {
   part(brewer, new T.TorusGeometry(0.117, 0.014, 6, 24), brass, 0, 0.387, 0, 1, 1, 1).rotation.x = Math.PI / 2;
   part(brewer, new T.CylinderGeometry(0.163, 0.055, 0.21, 24), indigo, 0, 0.409, 0, 1, 1, 1);
   pot(brewer, cream, 0, 0.517, 0, 0.166, 0.016);
-  pot(brewer, 0x44281d, 0, 0.526, 0, 0.138, 0.004);
+  const groundsMesh = pot(brewer, 0x6f4a2e, 0, 0.526, 0, 0.138, 0.004);
+  groundsMesh.material = new T.MeshStandardMaterial({ color: 0x6f4a2e, roughness: 0.96 });
+  groundsMesh.visible = false;
   part(brewer, new T.TorusGeometry(0.053, 0.012, 8, 16), indigo, 0, 0.447, 0.159, 1, 1, 1).rotation.y = Math.PI / 2;
   const stream = pot(tray, 0x60361b, 0, 0.2, 0, 0.007, 0.22);
   for (let j = 0; j < 3; j++) {
@@ -242,12 +245,18 @@ export function cafe(scene, box, lettering, camera, path, ground, onEvent) {
     stage = next;
     elapsed = 0;
     stream.visible = stage === 'pouring';
-    tray.visible = stream.visible || stage === 'ready' || stage === 'served';
+    tray.visible = stage === 'cup' || stage === 'scooped' || stream.visible || stage === 'ready' || stage === 'served';
+    groundsMesh.visible = stage === 'scooped' || stream.visible || stage === 'ready';
+    if (stage === 'scooped') groundsMesh.material.color.set(0x744d31);
+    else if (stage === 'pouring') groundsMesh.material.color.set(0x3f2416);
+    else if (stage === 'ready') groundsMesh.material.color.set(0x28160d);
     tray.scale.setScalar(1);
     tray.position.set(3.08, 1.18, stage === 'served' ? 5.18 : 5.68);
-    ticket.visible = stage === 'waiting' || stream.visible || stage === 'ready';
+    ticket.visible = ['waiting', 'cup', 'scooped', 'pouring', 'ready'].includes(stage);
     if (stage === 'waiting' && prev !== 'waiting') onEvent?.('arrived');
-    if (stage === 'pouring') onEvent?.('brew');
+    if (stage === 'cup') onEvent?.('cup');
+    if (stage === 'scooped') onEvent?.('scoop');
+    if (stage === 'pouring') onEvent?.('kettle');
     if (stage === 'served') {
       cupsServed += 1;
       localStorage.setItem('harunokiCupsServed', String(cupsServed));
@@ -263,21 +272,57 @@ export function cafe(scene, box, lettering, camera, path, ground, onEvent) {
     if (open && stage === 'away') enter('incoming');
     if (!open && stage === 'incoming') enter('leaving');
   }
-  function pour() {
-    if (stage === 'waiting') enter('pouring');
-    else if (stage === 'ready') enter('served');
+  function setOpen(nextOpen) {
+    if (open === nextOpen) return;
+    open = nextOpen;
+    welcome.visible = open;
+    closed.visible = !open;
+    if (!open && stage === 'incoming') enter('away');
+  }
+  function pour(hasBeans = true) {
+    if (stage === 'waiting') {
+      if (!hasBeans) {
+        onEvent?.('nobeans');
+        return false;
+      }
+      enter('cup');
+      return 'cup';
+    }
+    if (stage === 'cup') {
+      enter('scooped');
+      return 'scooped';
+    }
+    if (stage === 'scooped') {
+      enter('pouring');
+      return 'pouring';
+    }
+    if (stage === 'pouring') {
+      coffee.position.y = 0.205;
+      coffee.scale.x = coffee.scale.z = 0.114;
+      enter('ready');
+      return 'ready';
+    }
+    if (stage === 'ready') {
+      enter('served');
+      return 'served';
+    }
+    return false;
   }
   function message(nearCounter, nearFumi) {
-    if (nearFumi) return chat > 0 ? 'Fumi   “' + spokenLine + '”' : 'F  ·  Talk to Fumi';
-    if (stage === 'waiting' || stage === 'ready') {
-      if (!nearCounter) return 'Nao’s order is beside the coffee dripper';
-      return stage === 'waiting' ? 'F  ·  Brew a black coffee for Nao' : 'F  ·  Serve coffee';
+    if (nearFumi) return chat > 0 ? 'Fumi   “' + spokenLine + '”' : 'E  ·  Talk to Fumi';
+    if (['waiting', 'cup', 'scooped', 'pouring', 'ready'].includes(stage)) {
+      if (!nearCounter) return 'Nao’s order slip is clipped by the dripper';
+      if (stage === 'waiting') return 'E  ·  Place a clean cup under the dripper';
+      if (stage === 'cup') return 'E  ·  Scoop roasted grounds into the filter';
+      if (stage === 'scooped') return 'E  ·  Pour hot water from the kettle';
+      if (stage === 'pouring') return 'E  ·  Finish pour';
+      return 'E  ·  Serve black coffee to Nao';
     }
-    if (stage === 'pouring') return 'Coffee is dripping into the cup…';
     if (stage === 'served') return 'Nao　“ありがとう。 Just in time for the bus.”';
     if (stage === 'incoming') return 'Nao is walking up from the bus stop';
     return '';
   }
+  const wetGroundsColor = new T.Color(0x24130b);
   function update(time, dt) {
     chime.rotation.x = 0.09 * Math.sin(time * 2.2) + 0.03 * Math.sin(time * 3.6);
     elapsed += dt;
@@ -293,12 +338,12 @@ export function cafe(scene, box, lettering, camera, path, ground, onEvent) {
     if (stage === 'waiting' && elapsed < 2)
       chime.rotation.x += 0.28 * Math.sin(elapsed * 12) * Math.exp(-elapsed * 2);
     if (stage === 'pouring') {
-      const progress = Math.min(elapsed / 3, 1);
+      const progress = Math.min(elapsed / 3.2, 1);
       coffee.position.y = 0.06 + progress * 0.145;
       coffee.scale.x = coffee.scale.z = 0.101 + progress * 0.013;
       stream.position.y = (0.306 + coffee.position.y) * 0.5;
       stream.scale.y = 0.306 - coffee.position.y;
-
+      groundsMesh.material.color.lerp(wetGroundsColor, Math.min(1, dt * 1.4));
       if (progress === 1) enter('ready');
     }
     if (stage === 'served') {
@@ -319,6 +364,7 @@ export function cafe(scene, box, lettering, camera, path, ground, onEvent) {
   return {
     canPass,
     toggle,
+    setOpen,
     pour,
     talk,
     message,
@@ -332,6 +378,9 @@ export function cafe(scene, box, lettering, camera, path, ground, onEvent) {
     },
     get cupsServed() {
       return cupsServed;
+    },
+    get isOrderActive() {
+      return ['waiting', 'cup', 'scooped', 'pouring', 'ready'].includes(stage);
     },
   };
 }

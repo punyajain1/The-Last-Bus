@@ -1,5 +1,5 @@
 // Procedural Web Audio soundscape and foley (no external audio assets needed).
-export function createAudio() {
+export function createAudio(initialVolume = 0.72, initialMuted = false) {
   let ctx = null;
   let master = null;
   let windGain = null;
@@ -7,12 +7,19 @@ export function createAudio() {
   let rainGain = null;
   let rainFilter = null;
   let stoveGain = null;
-  let muted = localStorage.getItem('harunokiMuted') === '1';
+  let busOsc = null;
+  let busGain = null;
+  let scooterOsc = null;
+  let scooterGain = null;
+  let creekGain = null;
+  let volume = initialVolume;
+  let muted = initialMuted;
   let suspended = false;
   let stepAccum = 0;
   let stepParity = 0;
   let chimeTimer = 6;
   let crackleTimer = 0.7;
+  let birdTimer = 3.5;
 
   function makeNoiseBuffer(duration = 3, brown = false) {
     const length = Math.floor(ctx.sampleRate * duration);
@@ -25,7 +32,6 @@ export function createAudio() {
         last = (last + 0.04 * white) / 1.04;
         data[i] = last * 3.1;
       } else {
-        // Gentle pink approximation for air/rain textures.
         last = 0.96 * last + 0.04 * white;
         data[i] = white * 0.35 + last * 1.4;
       }
@@ -42,10 +48,10 @@ export function createAudio() {
     if (!AudioCtx) return;
     ctx = new AudioCtx();
     master = ctx.createGain();
-    master.gain.value = muted || suspended ? 0 : 0.72;
+    master.gain.value = muted || suspended ? 0 : volume;
     master.connect(ctx.destination);
 
-    // Looping valley breeze.
+    // Valley breeze.
     const windSrc = ctx.createBufferSource();
     windSrc.buffer = makeNoiseBuffer(4, true);
     windSrc.loop = true;
@@ -58,7 +64,7 @@ export function createAudio() {
     windSrc.connect(windFilter).connect(windGain).connect(master);
     windSrc.start();
 
-    // Looping rain bed.
+    // Rain hiss.
     const rainSrc = ctx.createBufferSource();
     rainSrc.buffer = makeNoiseBuffer(3, false);
     rainSrc.loop = true;
@@ -71,7 +77,20 @@ export function createAudio() {
     rainSrc.connect(rainFilter).connect(rainGain).connect(master);
     rainSrc.start();
 
-    // Subtle stove warmth bed.
+    // Creek babble.
+    const creekSrc = ctx.createBufferSource();
+    creekSrc.buffer = makeNoiseBuffer(3.2, false);
+    creekSrc.loop = true;
+    const creekFilter = ctx.createBiquadFilter();
+    creekFilter.type = 'bandpass';
+    creekFilter.frequency.value = 920;
+    creekFilter.Q.value = 1.2;
+    creekGain = ctx.createGain();
+    creekGain.gain.value = 0;
+    creekSrc.connect(creekFilter).connect(creekGain).connect(master);
+    creekSrc.start();
+
+    // Stove warmth bed.
     const stoveSrc = ctx.createBufferSource();
     stoveSrc.buffer = makeNoiseBuffer(2.5, true);
     stoveSrc.loop = true;
@@ -82,18 +101,51 @@ export function createAudio() {
     stoveGain.gain.value = 0;
     stoveSrc.connect(stoveFilter).connect(stoveGain).connect(master);
     stoveSrc.start();
+
+    // Distant red bus diesel idle (subtle low pulse).
+    busOsc = ctx.createOscillator();
+    busOsc.type = 'sawtooth';
+    busOsc.frequency.value = 54;
+    const busFilter = ctx.createBiquadFilter();
+    busFilter.type = 'lowpass';
+    busFilter.frequency.value = 110;
+    busGain = ctx.createGain();
+    busGain.gain.value = 0;
+    busOsc.connect(busFilter).connect(busGain).connect(master);
+    busOsc.start();
+
+    // Scooter engine putt-putt (active only while riding).
+    scooterOsc = ctx.createOscillator();
+    scooterOsc.type = 'triangle';
+    scooterOsc.frequency.value = 62;
+    const scooterFilter = ctx.createBiquadFilter();
+    scooterFilter.type = 'lowpass';
+    scooterFilter.frequency.value = 260;
+    scooterGain = ctx.createGain();
+    scooterGain.gain.value = 0;
+    scooterOsc.connect(scooterFilter).connect(scooterGain).connect(master);
+    scooterOsc.start();
   }
 
   function applyGain(timeConst = 0.08) {
     if (!ctx || !master) return;
-    master.gain.setTargetAtTime(muted || suspended ? 0 : 0.72, ctx.currentTime, timeConst);
+    master.gain.setTargetAtTime(muted || suspended ? 0 : volume, ctx.currentTime, timeConst);
   }
 
-  function toggleMute() {
-    muted = !muted;
+  function setVolume(next) {
+    volume = Math.max(0, Math.min(1, next));
+    applyGain(0.05);
+  }
+
+  function setMuted(next) {
+    muted = Boolean(next);
     localStorage.setItem('harunokiMuted', muted ? '1' : '0');
     if (!muted) unlock();
     applyGain(0.06);
+  }
+
+  function toggleMute() {
+    setMuted(!muted);
     if (!muted) play('ui');
     return muted;
   }
@@ -150,6 +202,13 @@ export function createAudio() {
         tone(1046.5, 0.11, 0.9, 0.065);
         tone(1568, 0.11, 0.55, 0.022);
         break;
+      case 'scoop':
+        noiseBurst(0.18, 1200, 1.4, 0.04);
+        break;
+      case 'kettle':
+        noiseBurst(0.95, 1650, 2.2, 0.045);
+        tone(520, 0, 0.95, 0.014, 'sine', 960);
+        break;
       case 'brew':
         for (let i = 0; i < 6; i++) {
           noiseBurst(0.16, 650 + i * 90, 2.2, 0.04, i * 0.4);
@@ -181,6 +240,41 @@ export function createAudio() {
         tone(440, 0, 2.4, 0.032);
         tone(659.25, 0.02, 1.9, 0.018);
         break;
+      case 'bell':
+        // Vintage brass scooter bell (double ring).
+        tone(2480, 0, 0.38, 0.085);
+        tone(4960, 0, 0.2, 0.025);
+        tone(2480, 0.13, 0.55, 0.085);
+        tone(4960, 0.13, 0.28, 0.025);
+        break;
+      case 'brake':
+        noiseBurst(0.55, 3100, 1.4, 0.045);
+        break;
+      case 'harvest':
+        tone(260, 0, 0.12, 0.04, 'triangle', 160);
+        noiseBurst(0.14, 820, 1.2, 0.045, 0.04);
+        break;
+      case 'water':
+        noiseBurst(0.32, 1450, 1.2, 0.05);
+        tone(540, 0.06, 0.16, 0.022, 'sine', 780);
+        break;
+      case 'soup':
+        noiseBurst(0.35, 580, 2.0, 0.045);
+        tone(330, 0, 0.25, 0.03, 'triangle', 440);
+        tone(495, 0.16, 0.35, 0.025, 'sine');
+        break;
+      case 'creak':
+        tone(175, 0, 0.28, 0.045, 'sawtooth', 120);
+        break;
+      case 'shutter':
+        noiseBurst(0.05, 3400, 1.6, 0.09);
+        tone(900, 0.04, 0.06, 0.035, 'square', 420);
+        break;
+      case 'sleep':
+        tone(392, 0, 1.2, 0.045);
+        tone(493.88, 0.18, 1.4, 0.04);
+        tone(587.33, 0.38, 1.8, 0.038);
+        break;
       case 'season':
         tone(523.25, 0, 0.9, 0.045);
         tone(659.25, 0.1, 1.0, 0.042);
@@ -200,20 +294,53 @@ export function createAudio() {
     }
   }
 
-  function update({ dt, time, indoor, veranda, nearStove, rain, snow, moving }) {
+  function update({
+    dt,
+    time,
+    indoor,
+    veranda,
+    upstairs,
+    nearStove,
+    rain,
+    snow,
+    moving,
+    busDistance = 99,
+    creekDistance = 99,
+    riding = false,
+    scooterSpeed = 0,
+    morning = false,
+  }) {
     if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     const gust = 0.5 + 0.5 * Math.sin(time * 0.43) * Math.sin(time * 0.17 + 1.2);
-    const windLevel = indoor ? 0.028 + gust * 0.018 : veranda ? 0.055 + gust * 0.04 : 0.075 + gust * 0.055;
+    const windLevel = indoor && !upstairs ? 0.026 + gust * 0.015 : veranda || upstairs ? 0.055 + gust * 0.04 : 0.078 + gust * 0.055;
     windGain.gain.setTargetAtTime(windLevel, now, 0.35);
-    windFilter.frequency.setTargetAtTime(indoor ? 210 + gust * 70 : 340 + gust * 210, now, 0.35);
+    windFilter.frequency.setTargetAtTime(indoor && !upstairs ? 210 + gust * 70 : 340 + gust * 210, now, 0.35);
 
-    const rainLevel = rain && !snow ? (indoor ? 0.042 : veranda ? 0.08 : 0.125) : 0;
+    const rainLevel = rain && !snow ? (indoor && !upstairs ? 0.04 : veranda || upstairs ? 0.08 : 0.125) : 0;
     rainGain.gain.setTargetAtTime(rainLevel, now, 0.45);
-    rainFilter.frequency.setTargetAtTime(indoor ? 780 : 1900, now, 0.4);
+    rainFilter.frequency.setTargetAtTime(indoor && !upstairs ? 780 : 1900, now, 0.4);
 
-    const stoveLevel = nearStove ? 0.055 : indoor ? 0.016 : 0;
+    const creekLevel = Math.max(0, 1 - creekDistance / 22) * 0.11;
+    creekGain.gain.setTargetAtTime(creekLevel, now, 0.25);
+
+    const stoveLevel = nearStove ? 0.055 : indoor && !upstairs ? 0.014 : 0;
     stoveGain.gain.setTargetAtTime(stoveLevel, now, 0.3);
+
+    // Hear the red bus idling gently when downstairs/upstairs window open or nearby.
+    const busNear = Math.max(0, 1 - busDistance / 58);
+    const busTarget = busNear * (upstairs ? 0.045 : indoor ? 0.02 : 0.065);
+    busGain.gain.setTargetAtTime(busTarget, now, 0.3);
+    busOsc.frequency.setTargetAtTime(52 + Math.sin(time * 13) * 1.8, now, 0.08);
+
+    // Scooter hum.
+    if (riding) {
+      const spd = Math.min(1, Math.abs(scooterSpeed) / 10);
+      scooterGain.gain.setTargetAtTime(0.032 + spd * 0.048, now, 0.08);
+      scooterOsc.frequency.setTargetAtTime(58 + spd * 95 + Math.sin(time * 28) * 2.5, now, 0.06);
+    } else {
+      scooterGain.gain.setTargetAtTime(0, now, 0.12);
+    }
 
     if (nearStove && !muted && !suspended) {
       crackleTimer -= dt;
@@ -223,7 +350,17 @@ export function createAudio() {
       }
     }
 
-    // Occasional glass wind chime when gusts rise near the café.
+    // Subtle morning birdsong outside or by the open upstairs window.
+    if (morning && !rain && (!indoor || upstairs) && !muted && !suspended) {
+      birdTimer -= dt;
+      if (birdTimer <= 0) {
+        birdTimer = 6 + Math.random() * 9;
+        const base = 2200 + Math.random() * 600;
+        tone(base, 0, 0.09, 0.014, 'sine', base * 1.28);
+        tone(base * 1.22, 0.13, 0.11, 0.012, 'sine', base * 0.96);
+      }
+    }
+
     if ((indoor || veranda) && !muted && !suspended) {
       chimeTimer -= dt * (0.7 + gust * 0.9);
       if (chimeTimer <= 0) {
@@ -232,12 +369,12 @@ export function createAudio() {
       }
     }
 
-    if (moving && !muted && !suspended) {
+    if (moving && !riding && !muted && !suspended) {
       stepAccum += dt;
       if (stepAccum >= 0.44) {
         stepAccum -= 0.44;
         stepParity ^= 1;
-        play(indoor || veranda ? 'step-wood' : 'step-trail');
+        play(indoor || veranda || upstairs ? 'step-wood' : 'step-trail');
       }
     } else {
       stepAccum = Math.min(stepAccum, 0.25);
@@ -246,12 +383,17 @@ export function createAudio() {
 
   return {
     unlock,
+    setVolume,
+    setMuted,
     toggleMute,
     setSuspended,
     play,
     update,
     get muted() {
       return muted;
+    },
+    get volume() {
+      return volume;
     },
   };
 }

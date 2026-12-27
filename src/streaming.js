@@ -1,0 +1,151 @@
+// Sector/chunk streaming controller, reusable object pools, and Web Worker bridge.
+
+export function createObjectPool(factory, reset, initialSize = 8) {
+  const free = [];
+  for (let i = 0; i < initialSize; i++) free.push(factory());
+  return {
+    acquire() {
+      return free.length ? free.pop() : factory();
+    },
+    release(item) {
+      if (reset) reset(item);
+      free.push(item);
+    },
+    get available() {
+      return free.length;
+    },
+  };
+}
+
+// Manages proximity-based visibility & light activation for valley sectors,
+// offloaded to a Web Worker when available with a synchronous main-thread fallback.
+export function createStreamer({ houses, villageOffset }) {
+  const sectorLights = new Map();
+  const extraLights = new Set();
+  const sectorGroups = new Map();
+  let liteMode = false;
+  const state = {
+    sectors: { cafe: true, garden: true, turnaround: true, bathhouse: true, greenhouse: true, overlook: true, village: true },
+    lights: { cafe: true, garden: false, turnaround: false, bathhouse: false, greenhouse: false, overlook: false, village: false },
+    spill: { visible: false, x: 0, y: 0, z: 0, intensity: 0 },
+    creekDist: 99,
+  };
+  const chunkCache = new Map();
+  const pendingChunks = new Set();
+
+  let worker = null;
+  let lastSend = -Infinity;
+  let workerReady = false;
+
+  try {
+    worker = new Worker('./src/sim-worker.js', { type: 'module' });
+    worker.onmessage = (e) => {
+      const msg = e.data;
+      if (!msg) return;
+      if (msg.type === 'ready') {
+        workerReady = true;
+      } else if (msg.type === 'state') {
+        Object.assign(state.sectors, msg.sectors);
+        Object.assign(state.lights, msg.lights);
+        state.spill = msg.spill;
+        state.creekDist = msg.creekDist;
+        apply();
+      } else if (msg.type === 'chunk') {
+        pendingChunks.delete(msg.key);
+        chunkCache.set(msg.key, msg.heights);
+        // Cap cached chunks to avoid unbounded memory growth.
+        if (chunkCache.size > 16) {
+          const oldest = chunkCache.keys().next().value;
+          chunkCache.delete(oldest);
+        }
+      }
+    };
+    worker.postMessage({ type: 'init', houses, villageOffset });
+  } catch {
+    worker = null;
+  }
+
+  // Fallback sector table if Worker is unavailable.
+  const fallbackDefs = [
+    { id: 'cafe', x: 0, z: 6, load: 38, unload: 46, light: 28 },
+    { id: 'garden', x: 9, z: 5.7, load: 34, unload: 42, light: 22 },
+    { id: 'turnaround', x: 2.5, z: -47, load: 56, unload: 66, light: 30 },
+    { id: 'bathhouse', x: -13.5, z: -67, load: 52, unload: 62, light: 34 },
+    { id: 'greenhouse', x: 24, z: -26, load: 56, unload: 66, light: 34 },
+    { id: 'overlook', x: 28.5, z: -4, load: 48, unload: 58, light: 28 },
+    { id: 'village', x: -2, z: -65, load: 54, unload: 64, light: 34 },
+  ];
+
+  function registerGroup(sectorId, object) {
+    if (!sectorGroups.has(sectorId)) sectorGroups.set(sectorId, []);
+    sectorGroups.get(sectorId).push(object);
+  }
+
+  function registerLight(sectorId, light, isOptional = false) {
+    if (!sectorLights.has(sectorId)) sectorLights.set(sectorId, []);
+    sectorLights.get(sectorId).push(light);
+    if (isOptional) extraLights.add(light);
+  }
+
+  function apply() {
+    for (const [id, objects] of sectorGroups) {
+      const visible = Boolean(state.sectors[id]);
+      for (const obj of objects) obj.visible = visible;
+    }
+    for (const [id, lights] of sectorLights) {
+      const on = Boolean(state.lights[id]);
+      for (const light of lights) light.visible = on && !(liteMode && extraLights.has(light));
+    }
+  }
+
+  function setLite(flag) {
+    liteMode = Boolean(flag);
+    apply();
+  }
+
+  function requestChunk(x, z) {
+    if (!worker || !workerReady) return;
+    const size = 32;
+    const cx = Math.floor(x / size) * size;
+    const cz = Math.floor(z / size) * size;
+    const key = `${cx},${cz}`;
+    if (chunkCache.has(key) || pendingChunks.has(key)) return;
+    pendingChunks.add(key);
+    worker.postMessage({ type: 'chunk', key, cx, cz, size, step: 4 });
+  }
+
+  // Called at low frequency (~5 Hz) from fixed simulation tick.
+  function update(x, z, floor, time) {
+    if (time - lastSend < 0.2) return;
+    lastSend = time;
+    if (worker && workerReady) {
+      worker.postMessage({ type: 'tick', x, z, floor });
+      requestChunk(x, z);
+      return;
+    }
+    // Synchronous fallback.
+    const isUpstairs = floor === 'upstairs';
+    for (const s of fallbackDefs) {
+      const d = Math.hypot(x - s.x, z - s.z);
+      state.sectors[s.id] = s.id === 'cafe' ? true : d <= (state.sectors[s.id] ? s.unload : s.load);
+      state.lights[s.id] = (!isUpstairs || s.id === 'cafe' || s.id === 'turnaround') && d <= s.light;
+    }
+    state.creekDist = Math.hypot(x + 9.5, z + 64.8);
+    apply();
+  }
+
+  return {
+    registerGroup,
+    registerLight,
+    setLite,
+    update,
+    state,
+    isSectorActive(id) {
+      return state.sectors[id] !== false;
+    },
+    dispose() {
+      worker?.terminate();
+      worker = null;
+    },
+  };
+}

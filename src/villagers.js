@@ -3,7 +3,11 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 
 const wool = 0x293654,
   navy = 0x192339,
-  pine = 0x20534a;
+  pine = 0x20534a,
+  sage = 0x526b48,
+  earth = 0x8b6244,
+  slate = 0x3b4d5a,
+  terracotta = 0xb5593b;
 const linen = 0xf3d297,
   cherry = 0xb73827,
   leather = 0x87452d,
@@ -161,7 +165,8 @@ const cotton = fabric(512, 512, (c) => {
     }
 });
 
-function headDetails(head, driver) {
+function headDetails(head, role) {
+  const driver = role === 'nao';
   const eyes = [portrait(false, driver), portrait(true, driver)];
   const face = tailor(head, eyes[0], [
     [-0.169, 0.008, 0.02, 0.043],
@@ -238,6 +243,26 @@ function headDetails(head, driver) {
       [0, 0.019, 0.196],
       [0.012, 0.01, 0.195],
     ]);
+  } else if (role === 'emi') {
+    const brim = oval(head, 0xd8bd86, 0, 0.145, -0.01, 0.255, 0.016, 0.245);
+    brim.rotation.x = -0.08;
+    tailor(head, 0xcfaf72, [
+      [0.142, 0.148, 0.145],
+      [0.195, 0.142, 0.138],
+      [0.238, 0.105, 0.102],
+      [0.248, 0.004, 0.004],
+    ]);
+    tailor(head, terracotta, [
+      [0.15, 0.151, 0.148],
+      [0.175, 0.15, 0.147],
+    ]);
+  } else if (role === 'jun') {
+    tailor(head, 0xf2e4c7, [
+      [0.09, 0.158, 0.159],
+      [0.125, 0.157, 0.158],
+    ]);
+    oval(head, 0xf2e4c7, -0.09, 0.11, -0.13, 0.055, 0.022, 0.032).rotation.z = 0.4;
+    oval(head, 0x3b4d5a, 0, 0.148, -0.02, 0.145, 0.048, 0.142);
   } else {
     // Thin bronze reading glasses rest just in front of the cheeks.
     for (const s of [-1, 1]) {
@@ -271,12 +296,14 @@ function headDetails(head, driver) {
   };
 }
 
-function clothes(body, driver) {
+function clothes(body, role) {
+  const driver = role === 'nao';
+  const topColor = role === 'nao' ? wool : role === 'emi' ? 0xe7d6b5 : role === 'jun' ? slate : cotton;
   tailor(body, skin, [
     [0.385, 0.066, 0.064],
     [0.54, 0.059, 0.059],
   ]);
-  tailor(body, driver ? wool : cotton, [
+  tailor(body, topColor, [
     [-0.048, 0.188, 0.137],
     [0.046, 0.18, 0.13],
     [0.168, 0.152, 0.117],
@@ -342,6 +369,46 @@ function clothes(body, driver) {
     piece(bag, new RoundedBoxGeometry(0.111, 0.171, 0.196, 3, 0.019), leather);
     piece(bag, new RoundedBoxGeometry(0.12, 0.077, 0.2, 3, 0.012), 0xb76639, 0, 0.043, 0);
     oval(bag, gold, -0.061, 0.01, 0, 0.005, 0.016, 0.015);
+  } else if (role === 'emi') {
+    tailor(
+      body,
+      sage,
+      [
+        [-0.63, 0.232, 0.195],
+        [-0.35, 0.214, 0.168],
+        [-0.05, 0.195, 0.142],
+        [0.16, 0.168, 0.126],
+      ],
+      Math.PI,
+      0.032,
+    );
+    cord(body, earth, 0.014, [
+      [0.085, 0.41, 0.05],
+      [0.05, 0.34, 0.14],
+      [-0.01, 0.26, 0.16],
+    ]);
+    tailor(body, 0x8d4e34, [
+      [-0.12, 0.21, 0.152],
+      [-0.05, 0.198, 0.145],
+    ]);
+    piece(body, new RoundedBoxGeometry(0.14, 0.11, 0.04, 2, 0.012), 0xb78852, 0.08, -0.02, 0.155);
+  } else if (role === 'jun') {
+    tailor(
+      body,
+      slate,
+      [
+        [-0.24, 0.214, 0.16],
+        [-0.08, 0.2, 0.145],
+        [0.16, 0.17, 0.126],
+      ],
+      Math.PI,
+      0.02,
+    );
+    tailor(body, 0x7b4c32, [
+      [-0.04, 0.205, 0.149],
+      [0.03, 0.195, 0.142],
+    ]);
+    oval(body, 0xf2e8cf, 0.115, 0.36, 0.085, 0.055, 0.095, 0.045).rotation.z = -0.25;
   } else {
     tailor(
       body,
@@ -399,18 +466,20 @@ function clothes(body, driver) {
   }
 }
 
-function villager(scene, driver) {
+export function villager(scene, roleOrDriver) {
+  const role = typeof roleOrDriver === 'string' ? roleOrDriver : roleOrDriver ? 'nao' : 'fumi';
+  const driver = role === 'nao';
   const root = joint(scene);
   const hips = joint(root, 0, 0.816, 0);
   const body = joint(hips);
   const head = joint(body, 0, 0.605, 0.015);
-  const expression = headDetails(head, driver);
-  clothes(body, driver);
+  const expression = headDetails(head, role);
+  clothes(body, role);
   const limbs = [];
   for (const side of [-1, 1]) {
     const shoulder = joint(body, 0.18 * side, 0.34, 0);
     const elbow = joint(shoulder, 0, -0.248, 0);
-    const cloth = driver ? wool : cotton;
+    const cloth = role === 'nao' ? wool : role === 'emi' ? 0xe7d6b5 : role === 'jun' ? slate : cotton;
     tailor(shoulder, cloth, [
       [-0.288, 0.068, 0.069],
       [-0.242, 0.077, 0.078],
@@ -439,14 +508,15 @@ function villager(scene, driver) {
     oval(elbow, skin, -side * 0.032, -0.261, 0.024, 0.018, 0.033, 0.019).rotation.x = -0.42;
     const leg = joint(hips, 0.092 * side, 0, 0);
     const knee = joint(leg, 0, -0.359, 0);
-    if (driver) {
-      tailor(leg, navy, [
+    if (driver || role === 'jun') {
+      const pant = role === 'jun' ? 0x26323b : navy;
+      tailor(leg, pant, [
         [-0.387, 0.073, 0.076],
         [-0.327, 0.071, 0.084],
         [-0.14, 0.09, 0.101],
         [0.026, 0.091, 0.114],
       ]);
-      tailor(knee, navy, [
+      tailor(knee, pant, [
         [-0.327, 0.063, 0.064],
         [-0.189, 0.066, 0.069, -0.008],
         [-0.091, 0.079, 0.085],
@@ -522,8 +592,8 @@ function villager(scene, driver) {
 }
 
 export function residents(scene, camera, path, ground) {
-  const fumi = villager(scene, false),
-    nao = villager(scene, true);
+  const fumi = villager(scene, 'fumi'),
+    nao = villager(scene, 'nao');
   fumi.root.position.set(-3.12, 0.124, 4.54);
   const route = new T.CatmullRomCurve3([
     new T.Vector3(3.1, -9, -46.4),

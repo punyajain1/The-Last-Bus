@@ -28,8 +28,10 @@ function cedarSpray(){
   return geometry;
 }
 
-export function makeTrail(scene, path, ground, rim, rand, blocks) {
+export function makeTrail(scene, path, ground, rim, rand, blocks, isClear = () => true) {
   const tips=[], rocks=[], branches=[], trunks=[], grass=[], powder=[];
+  const grassChunks=[[],[],[]]; // South (café), mid trail, north (village) for frustum culling.
+  const grassChunksLow=[[],[],[]];
   const transform=new T.Object3D();
   function put(rows,x,y,z,width,height,depth,color,yaw=0,tilt=0){
     transform.position.set(x,y,z);
@@ -45,6 +47,8 @@ export function makeTrail(scene, path, ground, rim, rand, blocks) {
       mesh.setMatrixAt(i,matrix);
       mesh.setColorAt(i,new T.Color(tint));
     });
+    mesh.computeBoundingSphere();
+    mesh.frustumCulled=true;
     scene.add(mesh);
     return mesh;
   }
@@ -74,21 +78,21 @@ export function makeTrail(scene, path, ground, rim, rand, blocks) {
   for(let i=0;i<62;i++){
     const z=-6-rand()*35;
     const x=path(z)+(i%2?1:-1)*(4.3+rand()*12);
-    if(x<rim(z)+1)continue;
+    if(x<rim(z)+1||!isClear(x,z))continue;
     cedar(i,x,z,6+rand()*10,rand);
   }
   // The two cliff-edge trunks grow up from below the window. Use an
   // independent sequence to keep existing trees and paths in their places.
   let seed=6381;
   const local=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-  const verandaTrees=[[-6.36,.43,12],[-6.44,12.42,14],[7.8,.89,10.2],
-    [7.4,-2.25,12.5],[8.67,7,9.7],[8.5,12.4,12.2],[4.86,14.55,10],[10.65,4.2,14]];
+  const verandaTrees=[[-6.36,.43,12],[-6.44,12.42,14],[14.8,1.5,10.2],
+    [14.4,-2.25,12.5],[14.5,7.2,9.7],[10.5,12.8,12.2],[4.86,14.55,10],[14.8,4.2,14]];
   verandaTrees.forEach(([x,z,h],i)=>cedar(70+i,x,z,h,local,i<2));
   for(let i=0;i<265;i++){
     const z=-5-rand()*37;
     const distance=3.3+rand()*10;
     const x=path(z)+(i%2?1:-1)*distance;
-    if(x<rim(z)+.4)continue;
+    if(x<rim(z)+.4||!isClear(x,z))continue;
     const r=.12+rand()**2*Math.min(distance-2.65,3.6);
     const y=ground(x,z)-r*.24;
     const tilt=rand()*.65-.325;
@@ -114,7 +118,10 @@ export function makeTrail(scene, path, ground, rim, rand, blocks) {
     const x=path(z)+(i%2?1:-1)*distance;
     if(x<rim(z)+.4)continue;
     const h=(.21+rand()*.4)*Math.min(1,distance-1.55);
-    put(grass,x,ground(x,z)+.025,z,1,h,1,[0xffcb67,0xdda04a,0xc89e52,0xecc666][i%4],i);
+    const col=[0xffcb67,0xdda04a,0xc89e52,0xecc666][i%4];
+    const bucket=z>-16?0:z>-30?1:2;
+    put(grassChunks[bucket],x,ground(x,z)+.025,z,1,h,1,col,i);
+    if(i%5===0)put(grassChunksLow[bucket],x,ground(x,z)+.025,z,1.55,h*1.08,1.55,col,i);
   }
   for(let i=0;i<1100;i++){
     const z=-4-rand()*37;
@@ -124,7 +131,9 @@ export function makeTrail(scene, path, ground, rim, rand, blocks) {
   }
   for(let i=0;i<2400;i++){
     const x=4.6+local()*5.3,z=-4+local()*20;
-    put(grass,x,ground(x,z)+.025,z,1,.18+local()*.45,1,0xb59849,i);
+    if(!isClear(x,z))continue;
+    put(grassChunks[0],x,ground(x,z)+.025,z,1,.18+local()*.45,1,0xb59849,i);
+    if(i%5===0)put(grassChunksLow[0],x,ground(x,z)+.025,z,1.55,.22+local()*.48,1.55,0xb59849,i);
   }
   const leaders=group(tips,new T.ConeGeometry(1,1,7));
   group(rocks,new T.DodecahedronGeometry(1,0));
@@ -132,13 +141,21 @@ export function makeTrail(scene, path, ground, rim, rand, blocks) {
   const sprays=group(branches,cedarSpray());
   sprays.material.vertexColors=true;
   const snow=group(powder,new T.IcosahedronGeometry(1,0));
-  const meadow=group(grass,tuft);
-  return season=>{
+  const meadowFull=grassChunks.filter(r=>r.length).map(r=>group(r,tuft));
+  const meadowLow=grassChunksLow.filter(r=>r.length).map(r=>group(r,tuft));
+  const grassMat=new T.MeshStandardMaterial({flatShading:true,side:T.DoubleSide});
+  for(const m of [...meadowFull,...meadowLow])m.material=grassMat;
+  let isLite=false;
+  return (season,lite=isLite)=>{
+    isLite=Boolean(lite);
     snow.visible=season===1;
     sprays.material.color.set([0xc8dbce,0x9ab3ca,0xc5ffff,0xceffff][season]);
     leaders.material.color.setScalar(snow.visible?2:1);
-    meadow.visible=!snow.visible;
-    if(season===0)meadow.material.color.set(0xffffff);
-    else meadow.material.color.setRGB(.11,1.16,3.36);
+    const showFull=!snow.visible&&!isLite;
+    const showLow=!snow.visible&&isLite;
+    for(const m of meadowFull)m.visible=showFull;
+    for(const m of meadowLow)m.visible=showLow;
+    if(season===0)grassMat.color.set(0xffffff);
+    else grassMat.color.setRGB(.11,1.16,3.36);
   };
 }

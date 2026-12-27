@@ -1,3 +1,5 @@
+import { FAVOR_POOL } from './state.js';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function el(tag, attrs = {}, parent) {
@@ -19,59 +21,27 @@ function formatTime(seconds) {
 }
 
 export const STOPS = [
-  {
-    id: 'cafe',
-    name: 'Last Bus Café',
-    note: 'Tea bar, stove & window seat',
-    x: 0,
-    z: 5.5,
-    radius: 5.5,
-  },
-  {
-    id: 'overlook',
-    name: 'Cliffside overlook',
-    note: 'West railing above the gorge',
-    x: -3.9,
-    z: -2.2,
-    radius: 3.4,
-  },
-  {
-    id: 'trailhead',
-    name: 'Cedar trailhead',
-    note: 'Wooden signpost above the descent',
-    x: 0.9,
-    z: -13,
-    radius: 3.5,
-  },
-  {
-    id: 'busstop',
-    name: 'Bus stop',
-    note: 'Where Nao begins her walk up',
-    x: 3.1,
-    z: -47,
-    radius: 4.2,
-  },
-  {
-    id: 'village',
-    name: 'Harunoki village',
-    note: 'Slatted shops & terraced beds',
-    x: -1.5,
-    z: -57,
-    radius: 6.5,
-  },
-  {
-    id: 'torii',
-    name: 'Vermilion torii',
-    note: 'Quiet gate off the upper lane',
-    x: -12,
-    z: -62,
-    radius: 4.2,
-  },
+  { id: 'cafe', name: 'Last Bus Café', note: 'Upstairs loft, coffee bar & back step', x: 0, z: 5.5, radius: 5.5 },
+  { id: 'garden', name: 'Kitchen garden', note: 'Daikon beds & outdoor stone sink', x: 9.0, z: 5.7, radius: 4.5 },
+  { id: 'busstop', name: 'Bus turnaround', note: 'Shelter, convex mirror & favor board', x: 3.1, z: -47, radius: 5.0 },
+  { id: 'bathhouse', name: 'Creek & bathhouse', note: 'Blue footbridge & Jun’s door', x: -13.5, z: -68.0, radius: 5.5 },
+  { id: 'greenhouse', name: 'Hillside greenhouse', note: 'Coffee cherries & Emi’s roaster trade', x: 24.0, z: -26.0, radius: 5.5 },
+  { id: 'overlook', name: 'Cedar ridge overlook', note: 'View of the café & climbing road', x: 28.0, z: -4.0, radius: 4.6 },
 ];
 
+const ITEM_NAMES = {
+  daikon: 'Daikon',
+  washedDaikon: 'Washed daikon',
+  soup: 'Daikon soup',
+  cherries: 'Coffee cherries',
+  beans: 'Roasted beans',
+  flask: 'Coffee flask',
+  emptyBowl: 'Empty pickle bowl',
+};
+
 const SEASON_META = [
-  { seal: '#b74a2c', blurb: 'Amber maples, woodsmoke & crisp valley air' },
-  { seal: '#5a7ea0', blurb: 'Snow on the cedars & a stove kept low' },
+  { seal: '#b83c28', blurb: 'Amber maples, woodsmoke & crisp valley air' },
+  { seal: '#4d7496', blurb: 'Snow on the cedars & a stove kept low' },
   { seal: '#c56e7b', blurb: 'Blossoms on the breeze along the trail' },
   { seal: '#4b7e58', blurb: 'Deep forest shade & cool mountain rain' },
 ];
@@ -79,39 +49,37 @@ const SEASON_META = [
 const SKY_LABELS = {
   golden: ['Golden hour', 'Low amber ridge light'],
   day: ['Daylight', 'Clear valley sky'],
-  dusk: ['Blue hour', 'Lanterns & evening weather'],
+  dusk: ['Blue hour', 'Lanterns & evening rain'],
 };
 
 const BINDINGS = [
-  ['WASD', 'Walk along the terrace and cedar trail'],
+  ['WASD', 'Walk on foot, or drive/brake the scooter'],
   ['Mouse / Arrows', 'Look around (click to lock, or drag freely)'],
-  ['E', 'Sit down or stand up at the window table'],
-  ['F', 'Sip coffee, talk, brew, serve, or inspect landmarks'],
-  ['O', 'Open or close the café (calls Nao up from the bus stop)'],
-  ['P', 'Whistle for the Shiba to follow you'],
+  ['E', 'Interact, harvest, cook, brew, ride, sleep, sit'],
+  ['O', 'Quick-toggle the café open or closed'],
+  ['B / Space', 'Ring the scooter’s brass bell while riding'],
+  ['P', 'Whistle for the Shiba to follow'],
+  ['K', 'Take a valley photograph (hangs upstairs)'],
+  ['M', 'Raise or lower the folded bus-route map'],
+  ['Tab', 'Open your pocket notebook & favors'],
   ['N', 'Read or fold Fumi’s note'],
-  ['M', 'Open or close the trail map'],
-  ['J', 'Open the season calendar'],
   ['T', 'Cycle golden hour, daylight and blue hour'],
   ['C', 'Advance immediately to the next season'],
-  ['H', 'Hide or show the HUD'],
   ['V', 'Mute or restore ambient sound and foley'],
+  ['H', 'Hide or show the HUD'],
   ['?', 'Open this controls sheet'],
-  ['Click stop', 'Pin or clear a compass waypoint on the map'],
-  ['Esc', 'Release pointer lock or close an open sheet'],
+  ['Esc', 'Pause, save status, FOV, sensitivity & sound'],
 ];
 
-const COMPASS_LABELS = new Map([
-  [0, 'N'],
-  [45, 'NE'],
-  [90, 'E'],
-  [135, 'SE'],
-  [180, 'S'],
-  [225, 'SW'],
-  [270, 'W'],
-  [315, 'NW'],
-]);
+const SKETCH_SVG = {
+  bridge: `<svg viewBox="0 0 120 48" class="sketch" aria-hidden="true"><path d="M0 32 Q60 28 120 34" fill="none" stroke="#3f8fa6" stroke-width="4" stroke-opacity=".55"/><path d="M36 32 Q60 12 84 32" fill="none" stroke="#2c5978" stroke-width="3"/><path d="M40 24v8M52 17v15M68 17v15M80 24v8" stroke="#2c5978" stroke-width="1.5"/><rect x="8" y="16" width="22" height="16" fill="none" stroke="#42362a" stroke-width="1.5"/><path d="M6 16l13-9 13 9" fill="none" stroke="#42362a" stroke-width="1.5"/></svg>`,
+  ridge: `<svg viewBox="0 0 120 48" class="sketch" aria-hidden="true"><path d="M0 40 L26 22 L48 31 L74 12 L96 26 L120 18 L120 48 L0 48Z" fill="#203a4818" stroke="#3b3228" stroke-width="1.4"/><line x1="78" y1="22" x2="108" y2="22" stroke="#3b3228" stroke-width="1.6"/><circle cx="24" cy="12" r="4" fill="#b83c2866"/></svg>`,
+  greenhouse: `<svg viewBox="0 0 120 48" class="sketch" aria-hidden="true"><path d="M22 38 L22 20 L60 8 L98 20 L98 38 Z" fill="#89b09a26" stroke="#2f4d3b" stroke-width="1.5"/><line x1="40" y1="14" x2="40" y2="38" stroke="#2f4d3b" stroke-width=".9"/><line x1="60" y1="8" x2="60" y2="38" stroke="#2f4d3b" stroke-width=".9"/><line x1="80" y1="14" x2="80" y2="38" stroke="#2f4d3b" stroke-width=".9"/><circle cx="52" cy="28" r="2.2" fill="#b83c28"/><circle cx="68" cy="26" r="2.2" fill="#b83c28"/></svg>`,
+};
 
+const COMPASS_LABELS = new Map([
+  [0, 'N'], [45, 'NE'], [90, 'E'], [135, 'SE'], [180, 'S'], [225, 'SW'], [270, 'W'], [315, 'NW'],
+]);
 const PX_PER_DEG = 2.6;
 
 export function createGuide({
@@ -119,15 +87,19 @@ export function createGuide({
   seasonNames,
   seasonDuration,
   skyModes,
-  path,
   rim,
   houses,
-  villageOffset,
+  loopSamples,
   getState,
   onSelectSeason,
   onSelectLight,
   onOpenChange,
   onPlay,
+  onAcceptFavor,
+  onSaveNow,
+  onSettingsChange,
+  onResetSave,
+  onWake,
 }) {
   const paper = document.getElementById('paper');
   const closeMap = document.getElementById('closeMap');
@@ -138,6 +110,7 @@ export function createGuide({
   const seasonBtn = document.getElementById('season');
   const sealEl = document.getElementById('seal');
   const seasonNameEl = document.getElementById('seasonName');
+  const dayBadgeEl = document.getElementById('dayBadge');
   const progressEl = document.getElementById('progress');
   const scaleEl = document.getElementById('scale');
   const bearingEl = document.getElementById('bearing');
@@ -146,37 +119,58 @@ export function createGuide({
   const destinationEl = document.getElementById('destination');
   const announcementEl = document.getElementById('announcement');
   const pinEl = document.getElementById('pin');
+  const scooterPin = document.getElementById('scooterPin');
+  const busPin = document.getElementById('busPin');
   const targetRing = document.getElementById('targetRing');
   const mapHint = document.getElementById('mapHint');
   const placesEl = document.getElementById('places');
   const unpinBtn = document.getElementById('unpin');
+  const pantryStrip = document.getElementById('pantryStrip');
+  const favorNotes = document.getElementById('favorNotes');
+  const peopleNotes = document.getElementById('peopleNotes');
+  const photoGallery = document.getElementById('photoGallery');
   const seasonCardsEl = document.getElementById('seasonCards');
   const seasonStatusEl = document.getElementById('seasonStatus');
   const yearTrackEl = document.getElementById('yearTrack');
   const skyChoicesEl = document.getElementById('skyChoices');
   const bindingsEl = document.getElementById('bindings');
   const guideLocationEl = document.getElementById('guideLocation');
+  const board = document.getElementById('board');
+  const boardBody = document.getElementById('boardBody');
+  const closeBoard = document.getElementById('closeBoard');
+  const boardDone = document.getElementById('boardDone');
+  const pause = document.getElementById('pause');
+  const closePause = document.getElementById('closePause');
+  const resumePauseBtn = document.getElementById('resumePauseBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const saveNowBtn = document.getElementById('saveNowBtn');
+  const saveStatus = document.getElementById('saveStatus');
+  const sensRange = document.getElementById('sensRange');
+  const sensVal = document.getElementById('sensVal');
+  const fovRange = document.getElementById('fovRange');
+  const fovVal = document.getElementById('fovVal');
+  const volRange = document.getElementById('volRange');
+  const volVal = document.getElementById('volVal');
+  const fpsSelect = document.getElementById('fpsSelect');
+  const fpsVal = document.getElementById('fpsVal');
+  const dprSelect = document.getElementById('dprSelect');
+  const dprVal = document.getElementById('dprVal');
+  const airCheck = document.getElementById('airCheck');
+  const muteCheck = document.getElementById('muteCheck');
+  const bobCheck = document.getElementById('bobCheck');
+  const resetSaveBtn = document.getElementById('resetSaveBtn');
+  const dayFade = document.getElementById('dayFade');
+  const dayTitle = document.getElementById('dayTitle');
+  const dayNotes = document.getElementById('dayNotes');
+  const wakeBtn = document.getElementById('wakeBtn');
   const navButtons = [...paper.querySelectorAll('nav button[data-page]')];
-  const sheets = new Map(
-    ['map', 'calendar', 'controls'].map((id) => [id, document.getElementById(id)]),
-  );
-
-  // Restore visited landmarks and active waypoint from localStorage.
-  let visited = new Set(['cafe']);
-  try {
-    const saved = JSON.parse(localStorage.getItem('harunokiVisited') || '[]');
-    if (Array.isArray(saved)) for (const id of saved) visited.add(id);
-  } catch {
-    // Ignore malformed local storage.
-  }
-  let waypointId = localStorage.getItem('harunokiWaypoint') || '';
-  if (!STOPS.some((s) => s.id === waypointId)) waypointId = '';
+  const sheets = new Map(['map', 'notebook', 'calendar', 'controls'].map((id) => [id, document.getElementById(id)]));
 
   let activePage = 'map';
-  let noticeText = '';
   let noticeTimer = 0;
+  let confirmReset = false;
 
-  // Build scrolling compass tick tape (-360..720 deg so wrap-around is seamless).
+  // Scrolling compass tick tape.
   const tape = document.createElement('div');
   tape.className = 'compassTape';
   for (let deg = -360; deg <= 720; deg += 15) {
@@ -194,108 +188,54 @@ export function createGuide({
   }
   scaleEl.appendChild(tape);
 
-  // Populate static map details (forest clusters, side paths, fog bank, houses, markers).
-  const treesLayer = document.getElementById('trees');
-  const pathsLayer = document.getElementById('paths');
-  const fogPoly = document.getElementById('mapFog');
-  const markersLayer = document.getElementById('markers');
-
-  const rimTrace = Array.from({ length: 121 }, (_, i) => `${rim(i - 98)},${i - 98}`).join(' ');
-  document.getElementById('mapCliff').setAttribute('points', `-58,-99 ${rimTrace} -58,28`);
-  document
-    .getElementById('route')
-    .setAttribute('d', Array.from({ length: 92 }, (_, i) => `${i ? 'L' : 'M'}${path(1 - i)} ${1 - i}`).join(' '));
+  // Build static folded bus-route map details.
+  const rimTrace = Array.from({ length: 120 }, (_, i) => `${rim(i - 95)},${i - 95}`).join(' ');
+  document.getElementById('mapCliff').setAttribute('points', `-42,-96 ${rimTrace} -42,20`);
+  const fogPts = Array.from({ length: 120 }, (_, i) => `${rim(i - 95) - 18},${i - 95}`).join(' ');
+  document.getElementById('mapFog').setAttribute('points', `-42,-96 ${fogPts} -42,20`);
+  const loopD =
+    loopSamples.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.z.toFixed(1)}`).join(' ') + ' Z';
+  document.getElementById('routeLoop').setAttribute('d', loopD);
+  document.getElementById('routeLoopInner').setAttribute('d', loopD);
+  document.getElementById('creekLine').setAttribute('d', 'M 6.5 -65.8 Q -2.5 -65.2 -9.5 -64.8 T -22.5 -63.8');
   document.getElementById('buildings').innerHTML = houses
-    .map(
-      ([hx, hz, w, d]) =>
-        `<rect x="${hx - w / 2}" y="${hz + villageOffset - d / 2}" width="${w}" height="${d}"/>`,
-    )
+    .map(([hx, hz, w, d]) => `<rect x="${hx - w / 2}" y="${hz - d / 2}" width="${w}" height="${d}"/>`)
     .join('');
 
-  // Fog bank drifts over the far gorge on the pocket map.
-  const fogPts = Array.from({ length: 121 }, (_, i) => {
-    const z = i - 98;
-    return `${rim(z) - 24},${z}`;
-  }).join(' ');
-  fogPoly.setAttribute('points', `-58,-99 ${fogPts} -58,28`);
+  const pathsLayer = document.getElementById('paths');
+  // Café footprint, kitchen garden, greenhouse roof, bathhouse, blue footbridge, overlook deck.
+  el('rect', { x: -4.5, y: 1.5, width: 9, height: 9, rx: 0.4, fill: '#793e2e', stroke: '#faf0cd', 'stroke-width': 0.5 }, pathsLayer);
+  el('rect', { x: 5.5, y: 2.0, width: 7.5, height: 7.6, fill: '#8ba36d', 'fill-opacity': 0.55, stroke: '#5c7246', 'stroke-width': 0.35 }, pathsLayer);
+  el('rect', { x: 22.4, y: -29.8, width: 5.2, height: 7.6, fill: '#b8dbd1', stroke: '#355c47', 'stroke-width': 0.45 }, pathsLayer);
+  el('rect', { x: -19.1, y: -72.3, width: 5.2, height: 5.6, fill: '#6c5344', stroke: '#faf0cd', 'stroke-width': 0.45 }, pathsLayer);
+  el('rect', { x: -10.3, y: -66.9, width: 1.6, height: 4.2, fill: '#3b7196', stroke: '#e8f4fa', 'stroke-width': 0.3 }, pathsLayer);
+  el('rect', { x: 27.2, y: -6.6, width: 3.6, height: 5.2, fill: '#b78a5b', stroke: '#5c4028', 'stroke-width': 0.35 }, pathsLayer);
+  // Walking shortcut across the blue footbridge.
+  el('path', { d: 'M 0.5 -47 L -5 -59 L -9.5 -64.8 L -13.3 -69.2', fill: 'none', stroke: '#51695c', 'stroke-width': 0.75, 'stroke-dasharray': '1.2 1.0' }, pathsLayer);
 
-  // Secondary trails: café terrace rim walk and spur to the vermilion torii.
-  const spurD = `M ${path(-62)} -62 Q ${path(-62) - 6} -60 -12 -62`;
-  el(
-    'path',
-    {
-      d: spurD,
-      fill: 'none',
-      stroke: '#9b7b56',
-      'stroke-width': '1.05',
-      'stroke-dasharray': '1.4 1.1',
-      'stroke-linecap': 'round',
-    },
-    pathsLayer,
-  );
-  const cliffWalk = Array.from({ length: 24 }, (_, i) => {
-    const z = 4 - i * 2;
-    return `${i ? 'L' : 'M'}${rim(z) + 1.4} ${z}`;
-  }).join(' ');
-  el(
-    'path',
-    {
-      d: cliffWalk,
-      fill: 'none',
-      stroke: '#607a6d',
-      'stroke-width': '0.55',
-      'stroke-dasharray': '0.9 1.2',
-    },
-    pathsLayer,
-  );
-  // Café footprint on the pocket map.
-  el(
-    'rect',
-    { x: -4.5, y: 1.5, width: 9, height: 9, rx: 0.4, fill: '#793e2e', stroke: '#faf0cd', 'stroke-width': 0.55 },
-    pathsLayer,
-  );
-  // Small puddle oval on the lower lane.
-  el('ellipse', { cx: 2, cy: -74, rx: 2.3, ry: 4.5, fill: '#6c9db0', opacity: 0.45 }, pathsLayer);
-
-  // Deterministic cedar scatter matching the valley layout.
-  let seed = 901;
+  const treesLayer = document.getElementById('trees');
+  let seed = 313;
   const rng = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-  for (let i = 0; i < 115; i++) {
-    const z = 21 - rng() * 116;
-    const x = -18 + rng() * 76;
-    if (x < rim(z) + 2 || Math.abs(x - path(z)) < 5 || (z > -4 && z < 14 && Math.abs(x) < 9)) continue;
-    const nearVillage = z < -45 && z > -89 && x > -20 && x < 18;
-    if (nearVillage) continue;
-    el(
-      'use',
-      {
-        href: '#fir',
-        x: x.toFixed(1),
-        y: z.toFixed(1),
-        transform: `translate(${x.toFixed(1)} ${z.toFixed(1)}) scale(${(0.75 + rng() * 0.65).toFixed(2)}) translate(${(-x).toFixed(1)} ${(-z).toFixed(1)})`,
-        color: i % 3 === 0 ? '#2c4f44' : i % 3 === 1 ? '#3f6353' : '#53735b',
-        opacity: (0.55 + rng() * 0.35).toFixed(2),
-      },
-      treesLayer,
-    );
+  for (let i = 0; i < 82; i++) {
+    const z = 17 - rng() * 110;
+    const x = -18 + rng() * 60;
+    if (x < rim(z) + 2 || (x > -6 && x < 14 && z > -2 && z < 12) || (x > 19 && x < 31 && z > -32 && z < -20)) continue;
+    if (x > 18 && x < 33 && z > -9 && z < 2) continue;
+    el('use', {
+      href: '#fir',
+      transform: `translate(${x.toFixed(1)} ${z.toFixed(1)}) scale(${(0.75 + rng() * 0.5).toFixed(2)})`,
+      color: i % 3 === 0 ? '#2c4f44' : i % 3 === 1 ? '#3f6353' : '#53735b',
+      opacity: (0.5 + rng() * 0.35).toFixed(2),
+    }, treesLayer);
   }
 
-  // Clickable markers for each landmark.
+  const markersLayer = document.getElementById('markers');
   const markerNodes = new Map();
+  const placeButtons = new Map();
   for (const stop of STOPS) {
-    const g = el(
-      'g',
-      {
-        class: 'mapStop',
-        tabindex: '0',
-        role: 'button',
-        'aria-label': `Set waypoint: ${stop.name}`,
-        transform: `translate(${stop.x} ${stop.z})`,
-      },
-      markersLayer,
-    );
-    el('circle', { r: 2.35, class: 'stopDot' }, g);
-    el('circle', { r: 0.9, class: 'stopCore' }, g);
+    const g = el('g', { class: 'mapStop', tabindex: '0', role: 'button', 'aria-label': `Set waypoint: ${stop.name}`, transform: `translate(${stop.x} ${stop.z})` }, markersLayer);
+    el('circle', { r: 2.2, class: 'stopDot' }, g);
+    el('circle', { r: 0.85, class: 'stopCore' }, g);
     g.onclick = () => selectWaypoint(stop.id);
     g.onkeydown = (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -304,11 +244,7 @@ export function createGuide({
       }
     };
     markerNodes.set(stop.id, g);
-  }
 
-  // Populate directory buttons.
-  const placeButtons = new Map();
-  for (const stop of STOPS) {
     const btn = document.createElement('button');
     btn.className = 'placeBtn';
     btn.type = 'button';
@@ -318,7 +254,6 @@ export function createGuide({
     placeButtons.set(stop.id, btn);
   }
 
-  // Populate season cards and year track.
   const seasonCardButtons = [];
   const yearSegments = [];
   seasons.forEach(([name], i) => {
@@ -330,7 +265,7 @@ export function createGuide({
     card.onclick = () => {
       onSelectSeason(i);
       onPlay?.('season');
-      announce(`${seasonNames[i]}  ·  ${name} begins`);
+      announce(`${seasonNames[i]} · ${name} begins`);
       sync();
     };
     seasonCardsEl.appendChild(card);
@@ -344,7 +279,6 @@ export function createGuide({
     yearSegments.push(seg);
   });
 
-  // Populate lighting mode pills.
   const skyButtons = new Map();
   for (const mode of skyModes) {
     const [label, desc] = SKY_LABELS[mode];
@@ -362,7 +296,6 @@ export function createGuide({
     skyButtons.set(mode, btn);
   }
 
-  // Populate controls sheet.
   for (const [key, desc] of BINDINGS) {
     const row = document.createElement('div');
     row.className = 'bindingRow';
@@ -370,63 +303,42 @@ export function createGuide({
     bindingsEl.appendChild(row);
   }
 
-  function saveVisited() {
-    try {
-      localStorage.setItem('harunokiVisited', JSON.stringify([...visited]));
-    } catch {
-      // Ignore storage errors.
-    }
-  }
-
-  function announce(text, seconds = 3.2) {
-    noticeText = text;
+  function announce(text, seconds = 3.4) {
     noticeTimer = seconds;
     announcementEl.textContent = text;
     announcementEl.classList.add('shown');
   }
 
   function selectWaypoint(id) {
-    waypointId = waypointId === id ? '' : id;
-    localStorage.setItem('harunokiWaypoint', waypointId);
+    const st = getState().game;
+    st.waypointId = st.waypointId === id ? '' : id;
     onPlay?.('ui');
-    if (waypointId) {
-      const stop = STOPS.find((s) => s.id === waypointId);
+    if (st.waypointId) {
+      const stop = STOPS.find((s) => s.id === st.waypointId);
       announce(`Compass set for ${stop.name}`);
-    } else {
-      announce('Waypoint cleared');
-    }
+    } else announce('Waypoint cleared');
     sync();
   }
 
-  function clearWaypoint() {
-    if (!waypointId) return;
-    waypointId = '';
-    localStorage.removeItem('harunokiWaypoint');
+  unpinBtn.onclick = () => {
+    const st = getState().game;
+    st.waypointId = '';
     onPlay?.('ui');
     announce('Waypoint cleared');
     sync();
-  }
-
-  unpinBtn.onclick = clearWaypoint;
+  };
 
   function setPage(page) {
     activePage = sheets.has(page) ? page : 'map';
     for (const [id, sheet] of sheets) sheet.hidden = id !== activePage;
-    for (const btn of navButtons) {
-      const active = btn.dataset.page === activePage;
-      btn.setAttribute('aria-current', active ? 'page' : 'false');
-    }
+    for (const btn of navButtons) btn.setAttribute('aria-current', btn.dataset.page === activePage ? 'page' : 'false');
     sync();
   }
-
-  for (const btn of navButtons) {
-    btn.onclick = () => {
-      onPlay?.('paper');
-      setPage(btn.dataset.page);
-    };
-  }
+  for (const btn of navButtons) btn.onclick = () => { onPlay?.('paper'); setPage(btn.dataset.page); };
 
   function open(page = 'map') {
+    if (pause.open) pause.close();
+    if (board.open) board.close();
     if (!paper.open) {
       document.exitPointerLock?.();
       onPlay?.('paper');
@@ -435,13 +347,11 @@ export function createGuide({
     }
     setPage(page);
   }
-
   function close() {
     if (!paper.open) return;
     onPlay?.('paper');
     paper.close();
   }
-
   function toggle(page = 'map') {
     if (paper.open && activePage === page) close();
     else open(page);
@@ -451,22 +361,150 @@ export function createGuide({
   closeMap.onclick = close;
   resume.onclick = close;
   mapBtn.onclick = () => toggle('map');
-  journalBtn.onclick = () => toggle('calendar');
+  journalBtn.onclick = () => toggle('notebook');
   controlBtn.onclick = () => toggle('controls');
-  seasonBtn.onclick = () => toggle('calendar');
+  seasonBtn.onclick = () => toggle('notebook');
+
+  // --- Village favor board dialog ---
+  function openBoard() {
+    const { game } = getState();
+    boardBody.innerHTML = '';
+    const available = game.boardIds
+      .map((id) => FAVOR_POOL.find((f) => f.id === id))
+      .filter(Boolean);
+    if (available.length === 0) {
+      boardBody.innerHTML = '<p class="emptyNote">No new notes pinned today. Sleeping until morning refreshes the board.</p>';
+    } else {
+      for (const fav of available) {
+        const accepted = game.acceptedFavors.includes(fav.id);
+        const done = game.completedFavors.includes(fav.id);
+        const card = document.createElement('div');
+        card.className = 'favorSlip';
+        card.innerHTML = `
+          <div class="favorHead"><strong>${fav.title}</strong><span>From ${fav.from}</span></div>
+          <p>${fav.body}</p>
+          ${SKETCH_SVG[fav.sketch] || ''}
+          <div class="favorMeta">Bring: <b>${ITEM_NAMES[fav.item] || fav.item}</b> → ${fav.destLabel}<br>Thank-you: ${fav.rewardText}</div>
+        `;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = accepted || done ? 'ghostBtn' : 'primaryBtn';
+        btn.disabled = accepted || done;
+        btn.textContent = done ? 'Completed' : accepted ? 'Tucked in notebook' : 'Accept favor';
+        btn.onclick = () => {
+          onAcceptFavor?.(fav.id);
+          openBoard();
+          sync();
+        };
+        card.appendChild(btn);
+        boardBody.appendChild(card);
+      }
+    }
+    if (!board.open) {
+      document.exitPointerLock?.();
+      onPlay?.('paper');
+      board.showModal();
+      onOpenChange?.(true);
+    }
+  }
+  closeBoard.onclick = boardDone.onclick = () => { if (board.open) { onPlay?.('paper'); board.close(); } };
+  board.addEventListener('close', () => onOpenChange?.(false));
+
+  // --- Pause & settings dialog ---
+  function syncSettingsUI() {
+    const { game } = getState();
+    const s = game.settings;
+    sensRange.value = String(s.sensitivity);
+    sensVal.textContent = `${Number(s.sensitivity).toFixed(1)}×`;
+    fovRange.value = String(s.fov);
+    fovVal.textContent = `${s.fov}°`;
+    volRange.value = String(s.volume);
+    volVal.textContent = `${Math.round(s.volume * 100)}%`;
+    fpsSelect.value = String(s.fpsCap || 60);
+    fpsVal.textContent = String(s.fpsCap || 60);
+    dprSelect.value = String(s.dprCap || 1.5);
+    dprVal.textContent = `${s.dprCap || 1.5}×`;
+    airCheck.checked = Boolean(s.macAirMode);
+    muteCheck.checked = Boolean(s.muted);
+    bobCheck.checked = Boolean(s.headBob);
+    const savedAt = game.lastSaved ? new Date(game.lastSaved).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just now';
+    saveStatus.textContent = `Saved · Day ${game.day} · ${savedAt}`;
+  }
+  function openPause() {
+    if (paper.open) paper.close();
+    if (board.open) board.close();
+    confirmReset = false;
+    resetSaveBtn.textContent = 'New game';
+    syncSettingsUI();
+    if (!pause.open) {
+      document.exitPointerLock?.();
+      onPlay?.('ui');
+      pause.showModal();
+      onOpenChange?.(true);
+    }
+  }
+  function closePauseDialog() {
+    if (pause.open) {
+      onPlay?.('ui');
+      pause.close();
+    }
+  }
+  pause.addEventListener('close', () => onOpenChange?.(false));
+  closePause.onclick = resumePauseBtn.onclick = closePauseDialog;
+  pauseBtn.onclick = openPause;
+  saveNowBtn.onclick = () => {
+    onSaveNow?.();
+    onPlay?.('ui');
+    syncSettingsUI();
+    announce('Progress saved');
+  };
+  sensRange.oninput = () => { onSettingsChange?.({ sensitivity: Number(sensRange.value) }); syncSettingsUI(); };
+  fovRange.oninput = () => { onSettingsChange?.({ fov: Number(fovRange.value) }); syncSettingsUI(); };
+  volRange.oninput = () => { onSettingsChange?.({ volume: Number(volRange.value) }); syncSettingsUI(); };
+  fpsSelect.onchange = () => { onSettingsChange?.({ fpsCap: Number(fpsSelect.value) }); syncSettingsUI(); };
+  dprSelect.onchange = () => { onSettingsChange?.({ dprCap: Number(dprSelect.value) }); syncSettingsUI(); };
+  airCheck.onchange = () => {
+    const on = airCheck.checked;
+    onSettingsChange?.({ macAirMode: on, fpsCap: 60, dprCap: on ? 1.0 : 1.5 });
+    syncSettingsUI();
+  };
+  muteCheck.onchange = () => { onSettingsChange?.({ muted: muteCheck.checked }); syncSettingsUI(); };
+  bobCheck.onchange = () => { onSettingsChange?.({ headBob: bobCheck.checked }); syncSettingsUI(); };
+  resetSaveBtn.onclick = () => {
+    if (!confirmReset) {
+      confirmReset = true;
+      resetSaveBtn.textContent = 'Click again to restart';
+      return;
+    }
+    pause.close();
+    onResetSave?.();
+  };
+
+  // --- Sleep / day summary overlay ---
+  function showDayTransition(day, notes) {
+    dayTitle.textContent = `Day ${day}`;
+    dayNotes.innerHTML = notes.map((n) => `<li>${n}</li>`).join('');
+    dayFade.hidden = false;
+    document.exitPointerLock?.();
+    onOpenChange?.(true);
+  }
+  wakeBtn.onclick = () => {
+    dayFade.hidden = true;
+    onPlay?.('ui');
+    onOpenChange?.(false);
+    onWake?.();
+  };
 
   function sync() {
-    const state = getState();
-    const { seasonIndex, seasonSeconds, lightMode, x, z, zone, cupsServed, open: shopOpen, stage } = state;
-
-    // Header season button (updates child elements instead of wiping DOM).
+    const { x, z, zone, seasonIndex, seasonSeconds, lightMode, shopOpen, shopStage, game, busPos } = getState();
     sealEl.textContent = seasonNames[seasonIndex];
     sealEl.style.background = SEASON_META[seasonIndex].seal;
     seasonNameEl.textContent = seasons[seasonIndex][0];
+    dayBadgeEl.textContent = `Day ${game.day}`;
     progressEl.style.width = `${Math.min(100, (seasonSeconds / seasonDuration) * 100).toFixed(1)}%`;
 
-    // Waypoint target ring & directory state.
-    const activeStop = STOPS.find((s) => s.id === waypointId);
+    const visitedSet = new Set(game.visited || []);
+    const activeStop = STOPS.find((s) => s.id === game.waypointId);
     if (activeStop) {
       targetRing.setAttribute('cx', activeStop.x);
       targetRing.setAttribute('cy', activeStop.z);
@@ -481,8 +519,8 @@ export function createGuide({
 
     for (const stop of STOPS) {
       const dist = Math.round(Math.hypot(stop.x - x, stop.z - z));
-      const isActive = stop.id === waypointId;
-      const isVisited = visited.has(stop.id);
+      const isActive = stop.id === game.waypointId;
+      const isVisited = visitedSet.has(stop.id);
       const btn = placeButtons.get(stop.id);
       btn.classList.toggle('active', isActive);
       btn.classList.toggle('visited', isVisited);
@@ -492,7 +530,50 @@ export function createGuide({
       marker.classList.toggle('visited', isVisited);
     }
 
-    // Calendar cards, status, year track & sky pills.
+    if (game.scooter) {
+      scooterPin.setAttribute('transform', `translate(${game.scooter.x.toFixed(1)} ${game.scooter.z.toFixed(1)})`);
+      scooterPin.setAttribute('visibility', 'visible');
+    }
+    if (busPos) {
+      busPin.setAttribute('transform', `translate(${busPos.x.toFixed(1)} ${busPos.z.toFixed(1)})`);
+    }
+
+    // Notebook pantry, favors, regulars, and photos.
+    const inv = game.inventory;
+    const crateLabel = game.scooter.crateItem ? `Scooter crate: ${ITEM_NAMES[game.scooter.crateItem]}` : 'Scooter crate: Empty';
+    pantryStrip.innerHTML = [
+      ['Beans', inv.beans],
+      ['Cherries', inv.cherries],
+      ['Daikon', inv.daikon + inv.washedDaikon],
+      ['Soup', inv.soup],
+      ['Flask', inv.flask],
+      ['Empty bowl', inv.emptyBowl],
+    ].map(([k, v]) => `<span class="chip"><b>${v}</b> ${k}</span>`).join('') + `<span class="chip subtle">${crateLabel}</span>`;
+
+    favorNotes.innerHTML = '';
+    const activeFavs = game.acceptedFavors.map((id) => FAVOR_POOL.find((f) => f.id === id)).filter(Boolean);
+    if (!activeFavs.length) {
+      favorNotes.innerHTML = `<p class="emptyNote">${game.completedFavors.length ? `All accepted favors complete (${game.completedFavors.length} done).` : 'Check the wooden favor board beside the bus shelter.'}</p>`;
+    } else {
+      for (const fav of activeFavs) {
+        const div = document.createElement('div');
+        div.className = 'favorSlip compact';
+        div.innerHTML = `<div class="favorHead"><strong>${fav.title}</strong><span>${fav.from}</span></div>${SKETCH_SVG[fav.sketch] || ''}<div class="favorMeta">Deliver <b>${ITEM_NAMES[fav.item]}</b> → ${fav.destLabel}</div>`;
+        favorNotes.appendChild(div);
+      }
+    }
+
+    peopleNotes.innerHTML = [
+      ['Nao · Bus driver', game.npcs.naoHasFlask ? 'Raises your flask when the bus climbs past Cedar Ridge.' : `Drinks black coffee by the counter (${game.npcs.naoServed} served).`],
+      ['Emi · Greenhouse grower', game.rewards.coffeePlant ? 'Left a young coffee plant beside your west window.' : game.npcs.emiTrades ? 'Walks down to try your coffee on rainy days.' : 'Trades roasted beans for ripe cherries up at the greenhouse.'],
+      ['Jun · Bathhouse caretaker', game.rewards.creekBench ? 'Built a cedar resting bench above the creek.' : game.npcs.picklesReady ? 'Left homemade pickles on the café back step.' : 'Leaves produce requests at the bus-stop board.'],
+    ].map(([n, t]) => `<div class="personRow"><strong>${n}</strong><span>${t}</span></div>`).join('');
+
+    photoGallery.innerHTML = !game.photos.length
+      ? '<p class="emptyNote">Press K at Cedar Ridge (or anywhere in the valley) to snap a photograph for your upstairs wall.</p>'
+      : game.photos.map((p) => `<figure class="polaroid"><img src="${p.dataUrl}" alt="${p.caption}"><figcaption>Day ${p.day} · ${p.caption}</figcaption></figure>`).join('');
+
+    // Calendar cards & sky pills.
     seasonCardButtons.forEach((card, i) => {
       card.classList.toggle('active', i === seasonIndex);
       card.setAttribute('aria-pressed', String(i === seasonIndex));
@@ -503,10 +584,7 @@ export function createGuide({
       seg.classList.toggle('current', i === seasonIndex);
       seg.classList.toggle('past', i < seasonIndex);
     });
-    const remaining = seasonDuration - seasonSeconds;
-    const cupText = cupsServed ? ` · ${cupsServed} cup${cupsServed === 1 ? '' : 's'} served` : '';
-    seasonStatusEl.textContent = `${seasons[seasonIndex][0]} · ${formatTime(remaining)} remaining · ${visited.size}/${STOPS.length} stops visited${cupText}`;
-
+    seasonStatusEl.textContent = `Day ${game.day} · ${seasons[seasonIndex][0]} · ${formatTime(seasonDuration - seasonSeconds)} left · ${visitedSet.size}/${STOPS.length} stops · ${game.cafe.cupsServed} cups served`;
     for (const [mode, btn] of skyButtons) {
       btn.classList.toggle('active', mode === lightMode);
       btn.setAttribute('aria-pressed', String(mode === lightMode));
@@ -514,95 +592,107 @@ export function createGuide({
 
     const cafeNote = !shopOpen
       ? 'Café closed'
-      : stage === 'waiting'
-        ? 'Nao waiting for coffee'
-        : stage === 'pouring'
-          ? 'Brewing coffee'
-          : stage === 'ready'
-            ? 'Coffee ready to serve'
-            : stage === 'incoming'
-              ? 'Nao walking up the trail'
-              : stage === 'served'
-                ? 'Nao resting with her cup'
-                : 'Café open';
-    guideLocationEl.textContent = `${zone || 'Last Bus Café'}  ·  ${cafeNote}`;
+      : shopStage === 'waiting' ? 'Nao waiting' : shopStage === 'ready' ? 'Coffee ready' : 'Café open';
+    guideLocationEl.textContent = `${zone} · Day ${game.day} · ${cafeNote}`;
   }
 
+  let lastProg = '';
+  let lastTape = '';
+  let lastBear = '';
+  let lastPin = '';
+  let lastDest = '';
+  let lastNeedle = '';
+
   function update(state, dt) {
-    const { x, z, yaw, seasonSeconds, seasonIndex } = state;
+    const { x, z, yaw, seasonSeconds, seasonIndex, game, busPos } = state;
+    const prog = `${Math.min(100, (seasonSeconds / seasonDuration) * 100).toFixed(1)}%`;
+    if (prog !== lastProg) {
+      lastProg = prog;
+      progressEl.style.width = prog;
+    }
 
-    // Update live progress bar width smoothly.
-    progressEl.style.width = `${Math.min(100, (seasonSeconds / seasonDuration) * 100).toFixed(1)}%`;
-
-    // Compass bearing & scrolling tape.
     const headingDeg = (((-yaw * 180) / Math.PI) % 360 + 360) % 360;
-    const tapeOffset = -((headingDeg + 360) * PX_PER_DEG);
-    tape.style.transform = `translateX(${tapeOffset.toFixed(1)}px)`;
-    bearingEl.textContent = ['N', 'NW', 'W', 'SW', 'S', 'SE', 'E', 'NE'][
-      ((Math.round(yaw / (Math.PI / 4)) % 8) + 8) % 8
-    ];
+    const tape = `translateX(${-((headingDeg + 360) * PX_PER_DEG).toFixed(1)}px)`;
+    if (tape !== lastTape) {
+      lastTape = tape;
+      tapeElTransform(tape);
+    }
+    const bear = ['N', 'NW', 'W', 'SW', 'S', 'SE', 'E', 'NE'][((Math.round(yaw / (Math.PI / 4)) % 8) + 8) % 8];
+    if (bear !== lastBear) {
+      lastBear = bear;
+      bearingEl.textContent = bear;
+    }
 
-    // Check stop discovery.
-    let discovered = false;
+    let dirty = false;
     for (const stop of STOPS) {
-      if (!visited.has(stop.id) && Math.hypot(stop.x - x, stop.z - z) <= stop.radius) {
-        visited.add(stop.id);
-        saveVisited();
+      if (!game.visited.includes(stop.id) && Math.hypot(stop.x - x, stop.z - z) <= stop.radius) {
+        game.visited.push(stop.id);
         announce(`Discovered · ${stop.name}`);
-        discovered = true;
+        dirty = true;
       }
     }
 
-    // Waypoint needle and arrival auto-clear.
-    const activeStop = STOPS.find((s) => s.id === waypointId);
+    const activeStop = STOPS.find((s) => s.id === game.waypointId);
     if (activeStop) {
       const dist = Math.hypot(activeStop.x - x, activeStop.z - z);
       if (dist <= activeStop.radius) {
-        waypointId = '';
-        localStorage.removeItem('harunokiWaypoint');
+        game.waypointId = '';
         announce(`Arrived at ${activeStop.name}`);
         waypointEl.hidden = true;
-        discovered = true;
+        dirty = true;
       } else {
-        const targetYaw = Math.atan2(-(activeStop.x - x), -(activeStop.z - z));
-        const delta = angleDiff(targetYaw - yaw);
-        needleEl.style.transform = `rotate(${((-delta * 180) / Math.PI).toFixed(1)}deg)`;
-        destinationEl.textContent = `${activeStop.name} · ${Math.round(dist)} m`;
-        waypointEl.hidden = false;
+        const delta = angleDiff(Math.atan2(-(activeStop.x - x), -(activeStop.z - z)) - yaw);
+        const nd = `rotate(${((-delta * 180) / Math.PI).toFixed(1)}deg)`;
+        if (nd !== lastNeedle) {
+          lastNeedle = nd;
+          needleEl.style.transform = nd;
+        }
+        const dst = `${activeStop.name} · ${Math.round(dist)} m`;
+        if (dst !== lastDest) {
+          lastDest = dst;
+          destinationEl.textContent = dst;
+        }
+        if (waypointEl.hidden) waypointEl.hidden = false;
       }
-    } else {
-      waypointEl.hidden = true;
+    } else if (!waypointEl.hidden) waypointEl.hidden = true;
+
+    const pin = `translate(${x.toFixed(1)} ${z.toFixed(1)}) rotate(${((-yaw * 180) / Math.PI).toFixed(1)})`;
+    if (pin !== lastPin) {
+      lastPin = pin;
+      pinEl.setAttribute('transform', pin);
+    }
+    if (busPos && paper.open) {
+      busPin.setAttribute('transform', `translate(${busPos.x.toFixed(1)} ${busPos.z.toFixed(1)})`);
     }
 
-    // SVG player pin.
-    pinEl.setAttribute(
-      'transform',
-      `translate(${x.toFixed(2)} ${z.toFixed(2)}) rotate(${((-yaw * 180) / Math.PI).toFixed(1)})`,
-    );
-
-    // Transient announcement banner fade.
     if (noticeTimer > 0) {
       noticeTimer = Math.max(0, noticeTimer - dt);
       if (noticeTimer === 0) announcementEl.classList.remove('shown');
-    } else if (noticeText && !announcementEl.classList.contains('shown')) {
-      noticeText = '';
-      announcementEl.textContent = '';
     }
 
-    if (discovered || paper.open || sealEl.textContent !== seasonNames[seasonIndex]) sync();
+    if (dirty || sealEl.textContent !== seasonNames[seasonIndex]) sync();
   }
 
-  sync();
+  function tapeElTransform(val) {
+    tape.style.transform = val;
+  }
 
   return {
     open,
     close,
     toggle,
+    openBoard,
+    openPause,
+    closePause: closePauseDialog,
+    showDayTransition,
     sync,
     update,
     announce,
     get isOpen() {
-      return paper.open;
+      return paper.open || board.open || pause.open || !dayFade.hidden;
     },
+    get paperOpen() { return paper.open; },
+    get pauseOpen() { return pause.open; },
+    get boardOpen() { return board.open; },
   };
 }

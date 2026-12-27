@@ -36,7 +36,7 @@ export async function walker(blocks, x, z) {
   }
   const id=add(new J.SphereShape(.3),x,z,true);
   const reset=new J.RVec3(x,0,z);
-  return (dx,dz,dt,allowed)=>{
+  const step=(dx,dz,dt,allowed)=>{
     if(!dt || (!dx&&!dz))return [x,z];
     velocity.Set(dx/dt,0,dz/dt);
     bodies.SetLinearVelocity(id,velocity);
@@ -51,4 +51,12 @@ export async function walker(blocks, x, z) {
     }
     return [x,z];
   };
+  step.teleport=(nx,nz)=>{
+    x=nx;z=nz;
+    reset.Set(x,0,z);
+    velocity.Set(0,0,0);
+    bodies.SetLinearVelocity(id,velocity);
+    bodies.SetPosition(id,reset,J.EActivation_Activate);
+  };
+  return step;
 }
