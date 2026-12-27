@@ -1,6 +1,7 @@
 # Dependencies
 node_modules/
 
+godot/
 # macOS
 .DS_Store
 .AppleDouble

@@ -1,4 +1,4 @@
-// Dedicated Web Worker: offloads chunk/sector proximity streaming, hysteresis,
+// Dedicated Web Worker: offloads sector proximity streaming, hysteresis,
 // and nearest village window spill calculations off the main thread.
 
 const SECTORS = [
@@ -25,34 +25,6 @@ function shelf(z) {
   return -9 * smoothstep(-z, 4, 42);
 }
 
-// Compute a lightweight procedural terrain chunk grid off the main thread.
-function buildChunkHeights(cx, cz, size, step) {
-  const n = Math.floor(size / step) + 1;
-  const heights = new Float32Array(n * n);
-  for (let iz = 0; iz < n; iz++) {
-    const z = cz + iz * step;
-    const d = smoothstep(-z, 4, 42);
-    const rim = -5.35 - 16 * d + Math.min(1, d * 5) * 1.1 * Math.sin(z * 0.19);
-    const s = -9 * d;
-    for (let ix = 0; ix < n; ix++) {
-      const x = cx + ix * step;
-      const outward = rim - x;
-      if (outward <= 0) {
-        heights[iz * n + ix] = s + Math.max(0, x - 19) * 0.28;
-      } else {
-        const wall = Math.min(1, outward / 6);
-        const talus = Math.min(1, Math.max(0, outward - 6) / 25);
-        heights[iz * n + ix] =
-          s -
-          wall * (31 + 2 * Math.sin(z * 0.31) + 1.25 * Math.cos(x * 0.27 + z * 0.48) * Math.max(0, 1 - outward / 30)) -
-          talus * 11 +
-          Math.max(0, outward - 50) * 0.29;
-      }
-    }
-  }
-  return heights;
-}
-
 self.onmessage = (e) => {
   const msg = e.data;
   if (!msg) return;
@@ -64,11 +36,6 @@ self.onmessage = (e) => {
     return;
   }
 
-  if (msg.type === 'chunk') {
-    const heights = buildChunkHeights(msg.cx, msg.cz, msg.size, msg.step);
-    self.postMessage({ type: 'chunk', key: msg.key, heights }, [heights.buffer]);
-    return;
-  }
 
   if (msg.type === 'tick') {
     const { x, z, floor } = msg;

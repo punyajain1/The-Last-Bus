@@ -51,7 +51,7 @@ export async function loadModels(renderer) {
 // Defer non-essential downstairs props until after the first rendered frame.
 export function loadDeferredModels(renderer, onLoaded) {
   const { loader, ktx } = createLoader(renderer);
-  const names = ['plant', 'lantern', 'rice-ball'];
+  const names = ['lantern', 'rice-ball'];
   const jobs = names.map(async (name) => {
     try {
       const gltf = await loader.loadAsync('./assets/cafe/' + name + '.glb');

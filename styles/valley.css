@@ -270,7 +270,8 @@ dialog footer {
 #paper { width: min(790px, 94vw); overflow: hidden; display: none; flex-direction: column; }
 #paper[open] { display: flex; }
 #paper:has(#map:not([hidden])) {
-  position: fixed; inset: auto 0 2.4vh 0; margin: 0 auto; max-height: 68dvh;
+  position: fixed; inset: auto 0 2.4vh 0; margin: 0 auto;
+  max-height: clamp(72dvh, 500px, 92dvh);
 }
 #paper:has(#map:not([hidden]))::backdrop { background: transparent; backdrop-filter: none; }
 #paper nav { display: flex; gap: 6px; padding: 8px 18px 0; background: #eddcaf; border-bottom: 1px solid #cbb78e; }
@@ -281,7 +282,6 @@ dialog footer {
 #paper nav button[aria-current="page"] { background: #f5e8c8; color: #203a48; border-color: #cbb78e; }
 
 .sheet { padding: 14px 18px; overflow: auto; max-height: calc(92dvh - 140px); }
-#paper:has(#map:not([hidden])) .sheet { max-height: calc(68dvh - 108px); }
 .sheet h2 { font: italic 22px/1.15 Georgia, serif; margin: 0 0 8px; color: #262018; }
 .sheet h3 { font: 600 11.5px system-ui, sans-serif; letter-spacing: 0.16em; text-transform: uppercase; color: #6b543b; margin: 14px 0 7px; }
 .sheet p { margin: 10px 0 0; font: 12.5px/1.5 system-ui, sans-serif; color: #5b4a36; }
@@ -395,8 +395,27 @@ dialog footer {
 @media (max-width: 820px) {
   .footer { align-items: flex-start; flex-direction: column; gap: 6px; }
   #help { max-width: 92vw; }
-  #map:not([hidden]), #places, #bindings, #seasonCards, #skyChoices { grid-template-columns: 1fr; }
-  #paper:has(#map:not([hidden])) { max-height: 75dvh; }
+  #bindings { grid-template-columns: 1fr; }
+  #map:not([hidden]) { grid-template-columns: minmax(165px, 32%) minmax(0, 1fr); }
+}
+@media (max-height: 650px) {
+  #paper header, #paper footer { padding-block: 4px; }
+  #paper .sheet { padding-block: 8px; max-height: none; }
+  #paper .seasonCard, #places button { padding-block: 6px; }
+  #paper .directory { gap: 6px; }
+}
+@media (max-width: 680px) {
+  #paper:has(#map:not([hidden])) { max-height: 92dvh; }
+  #map:not([hidden]) { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding-block: 8px; }
+  #paper svg#chart { flex: none; height: clamp(190px, 26dvh, 290px); }
+  #places, #seasonCards, #skyChoices { grid-template-columns: 1fr; }
+  #places button { padding-block: 4px; }
+  #paper .directory { flex: none; gap: 5px; }
+  #paper .directory h2 { margin: 0; }
+  #paper footer { padding: 6px 10px; }
+  #resume { white-space: nowrap; padding-inline: 8px; }
+  #paper nav { gap: 2px; padding-inline: 6px; flex-wrap: wrap; }
+  #paper nav button { padding-inline: 6px; font-size: 12px; }
 }
 @media (max-width: 560px) {
   .comp, #dayBadge { display: none; }

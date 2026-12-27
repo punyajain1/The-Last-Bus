@@ -1,8 +1,11 @@
 import init from '../node_modules/jolt-physics/dist/jolt-physics.wasm-compat.js';
 
+// Compile physics while the first café models and textures download.
+const physics=init();
+
 // The shelf height follows the terrain. Jolt resolves horizontal movement.
 export async function walker(blocks, x, z) {
-  const J = await init();
+  const J = await physics;
   const settings = new J.JoltSettings();
   const pairs = new J.ObjectLayerPairFilterTable(2);
   pairs.EnableCollision(0, 1);

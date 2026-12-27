@@ -1,14 +1,16 @@
 import * as T from 'three';
 import {norenPrint} from './teahouse.js';
 
+const tileGeometry=new T.BoxGeometry();
+const tileMaterial=new T.MeshStandardMaterial({roughness:.42,metalness:.08});
+
 // Lay overlapping courses along each pitch, in the roof's own coordinate space.
 export function tileRoof(scene, roof, clay) {
   const {x:width, y:depth, z:length}=roof.scale;
   const columns=Math.ceil(length/.34), courses=Math.ceil(width/.32);
   const count=columns*courses;
-  const tiles=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({
-    roughness:.42,metalness:.08
-  }),count);
+  const tiles=new T.InstancedMesh(tileGeometry,tileMaterial,count);
+  tiles.receiveShadow=true;
   const stamp=new T.Object3D();
   const palette=clay?[0xaa5742,0x873929,0x984936,0xb9674e]:[0x375062,0x43576a,0x536673,0x344459];
   const direction=-Math.sign(roof.rotation.z);

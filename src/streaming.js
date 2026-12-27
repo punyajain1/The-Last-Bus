@@ -1,3 +1,4 @@
+import { InstancedMesh } from 'three';
 // Sector/chunk streaming controller, reusable object pools, and Web Worker bridge.
 
 export function createObjectPool(factory, reset, initialSize = 8) {
@@ -30,9 +31,6 @@ export function createStreamer({ houses, villageOffset }) {
     spill: { visible: false, x: 0, y: 0, z: 0, intensity: 0 },
     creekDist: 99,
   };
-  const chunkCache = new Map();
-  const pendingChunks = new Set();
-
   let worker = null;
   let lastSend = -Infinity;
   let workerReady = false;
@@ -50,14 +48,6 @@ export function createStreamer({ houses, villageOffset }) {
         state.spill = msg.spill;
         state.creekDist = msg.creekDist;
         apply();
-      } else if (msg.type === 'chunk') {
-        pendingChunks.delete(msg.key);
-        chunkCache.set(msg.key, msg.heights);
-        // Cap cached chunks to avoid unbounded memory growth.
-        if (chunkCache.size > 16) {
-          const oldest = chunkCache.keys().next().value;
-          chunkCache.delete(oldest);
-        }
       }
     };
     worker.postMessage({ type: 'init', houses, villageOffset });
@@ -103,24 +93,12 @@ export function createStreamer({ houses, villageOffset }) {
     apply();
   }
 
-  function requestChunk(x, z) {
-    if (!worker || !workerReady) return;
-    const size = 32;
-    const cx = Math.floor(x / size) * size;
-    const cz = Math.floor(z / size) * size;
-    const key = `${cx},${cz}`;
-    if (chunkCache.has(key) || pendingChunks.has(key)) return;
-    pendingChunks.add(key);
-    worker.postMessage({ type: 'chunk', key, cx, cz, size, step: 4 });
-  }
-
   // Called at low frequency (~5 Hz) from fixed simulation tick.
   function update(x, z, floor, time) {
     if (time - lastSend < 0.2) return;
     lastSend = time;
     if (worker && workerReady) {
       worker.postMessage({ type: 'tick', x, z, floor });
-      requestChunk(x, z);
       return;
     }
     // Synchronous fallback.
@@ -148,4 +126,60 @@ export function createStreamer({ houses, villageOffset }) {
       worker = null;
     },
   };
+}
+
+// Gameplay and collision shapes stay resident. Build one nearby scenery batch per
+// frame and keep a wider retirement radius so riding back and forth doesn't churn.
+export function createSceneryQueue(scene) {
+  const jobs = [];
+  function add(x, z, radius, build, enabled = () => true) {
+    jobs.push({x, z, radius, build, enabled, group: null});
+  }
+  function release(job) {
+    scene.remove(job.group);
+    // Instance attributes belong to the batch. Geometry and materials are shared.
+    job.group.traverse(o => { if (o.isInstancedMesh) o.dispose(); });
+    job.group = null;
+  }
+  function update(x, z) {
+    let next, best = Infinity;
+    for (const job of jobs) {
+      const d = job.enabled() ? Math.hypot(job.x - x, job.z - z) : Infinity;
+      if (job.group) {
+        if (d > job.radius + 9) release(job);
+      } else if (d < job.radius && d / job.radius < best) {
+        best = d / job.radius;
+        next = job;
+      }
+    }
+    if (next) {
+      next.group = next.build();
+      scene.add(next.group);
+    }
+  }
+  return {add, update, stats: () => jobs.filter(j => j.group).length + '/' + jobs.length};
+}
+
+// Collapse repeated timber, posts, slats and window frames by material and area.
+// Only stationary, unparented boxes made with the architecture helper qualify.
+export function batchArchitecture(scene, cube) {
+  const groups = new Map();
+  for (const obj of scene.children) {
+    if (obj.geometry !== cube || obj.isInstancedMesh || !obj.visible) continue;
+    const {x,z} = obj.position;
+    const key = [obj.material.id, Math.floor((x+10)/20), Math.floor((z+6)/20)].join(':');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(obj);
+  }
+  for (const list of groups.values()) {
+    if (list.length < 3) continue;
+    const batch = new InstancedMesh(cube, list[0].material, list.length);
+    list.forEach((obj,i) => {
+      obj.updateMatrix();
+      batch.setMatrixAt(i, obj.matrix);
+      scene.remove(obj);
+    });
+    batch.castShadow = batch.receiveShadow = true;
+    scene.add(batch);
+  }
 }

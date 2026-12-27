@@ -1,14 +1,14 @@
 import * as T from 'three';
 
 // Curved cedar sprays. The thin lobes catch light along the edge of each tier.
-function cedarSpray(){
+function cedarSpray(steps){
   const points=[],colors=[],indices=[];
   function vertex(x,y,z,tone){
     points.push(x,y,z);
     colors.push(tone*.91,tone,tone*1.08);
   }
-  for(let i=0;i<=14;i++){
-    const f=i/14;
+  for(let i=0;i<=steps;i++){
+    const f=i/steps;
     const x=2*f-1;
     const width=(.22+.84*Math.sin(Math.PI*f))*(i%2?.64:1);
     const center=.48*Math.cos(f*4.2)+1.28*f*f;
@@ -28,10 +28,9 @@ function cedarSpray(){
   return geometry;
 }
 
-export function makeTrail(scene, path, ground, rim, rand, blocks, isClear = () => true) {
-  const tips=[], rocks=[], branches=[], trunks=[], grass=[], powder=[];
-  const grassChunks=[[],[],[]]; // South (café), mid trail, north (village) for frustum culling.
-  const grassChunksLow=[[],[],[]];
+export function makeTrail(scene, queue, path, ground, rim, rand, blocks, isClear = () => true) {
+  const tips=[], rocks=[], trunks=[], powder=[];
+  const groves = new Map();
   const transform=new T.Object3D();
   function put(rows,x,y,z,width,height,depth,color,yaw=0,tilt=0){
     transform.position.set(x,y,z);
@@ -40,8 +39,7 @@ export function makeTrail(scene, path, ground, rim, rand, blocks, isClear = () =
     transform.updateMatrix();
     rows.push([transform.matrix.clone(),color]);
   }
-  function group(rows,geometry){
-    const material=new T.MeshStandardMaterial({flatShading:true,side:T.DoubleSide});
+  function group(rows,geometry,material=new T.MeshLambertMaterial({side:T.DoubleSide})){
     const mesh=new T.InstancedMesh(geometry,material,rows.length);
     rows.forEach(([matrix,tint],i)=>{
       mesh.setMatrixAt(i,matrix);
@@ -56,6 +54,9 @@ export function makeTrail(scene, path, ground, rim, rand, blocks, isClear = () =
   // The fingers of each bough droop independently around a tapered trunk.
   function cedar(i,x,z,height,random,edge=false){
     const y=ground(x,z);
+    const key = Math.floor((z+4)/10);
+    if (!groves.has(key)) groves.set(key, []);
+    const branches=groves.get(key);
     put(trunks,x,y+height*.46,z,.15,height,.15,0x564234);
     if(!edge)blocks.push([x,z,.45,.45]);
     const top=.55+Math.sin(i*37)*.17;
@@ -93,7 +94,9 @@ export function makeTrail(scene, path, ground, rim, rand, blocks, isClear = () =
     const distance=3.3+rand()*10;
     const x=path(z)+(i%2?1:-1)*distance;
     if(x<rim(z)+.4||!isClear(x,z))continue;
-    const r=.12+rand()**2*Math.min(distance-2.65,3.6);
+    let r=.12+rand()**2*Math.min(distance-2.65,3.6);
+    // Leave room for the low orchard and its flower beds at the top of the lane.
+    if(z>-16 && Math.abs(x-path(z))<8.5)r*=.31;
     const y=ground(x,z)-r*.24;
     const tilt=rand()*.65-.325;
     const h=r*(.7+rand()*.74);
@@ -112,50 +115,77 @@ export function makeTrail(scene, path, ground, rim, rand, blocks, isClear = () =
   const tuft=new T.BufferGeometry();
   tuft.setAttribute('position',new T.Float32BufferAttribute(blades,3));
   tuft.computeVertexNormals();
-  for(let i=0;i<14800;i++){
-    const z=-3-rand()*41;
-    const distance=1.7+rand()**1.7*5;
-    const x=path(z)+(i%2?1:-1)*distance;
-    if(x<rim(z)+.4)continue;
-    const h=(.21+rand()*.4)*Math.min(1,distance-1.55);
-    const col=[0xffcb67,0xdda04a,0xc89e52,0xecc666][i%4];
-    const bucket=z>-16?0:z>-30?1:2;
-    put(grassChunks[bucket],x,ground(x,z)+.025,z,1,h,1,col,i);
-    if(i%5===0)put(grassChunksLow[bucket],x,ground(x,z)+.025,z,1.55,h*1.08,1.55,col,i);
-  }
   for(let i=0;i<1100;i++){
     const z=-4-rand()*37;
     const x=path(z)+(i%2?1:-1)*(.3+rand()*2.3);
     const r=.025+rand()**3*.12;
     put(rocks,x,ground(x,z)+.033,z,r,r*.29,r*.76,i%2?0x936f50:0xb39973,i);
   }
-  for(let i=0;i<2400;i++){
-    const x=4.6+local()*5.3,z=-4+local()*20;
-    if(!isClear(x,z))continue;
-    put(grassChunks[0],x,ground(x,z)+.025,z,1,.18+local()*.45,1,0xb59849,i);
-    if(i%5===0)put(grassChunksLow[0],x,ground(x,z)+.025,z,1.55,.22+local()*.48,1.55,0xb59849,i);
-  }
   const leaders=group(tips,new T.ConeGeometry(1,1,7));
-  group(rocks,new T.DodecahedronGeometry(1,0));
+  group(rocks,new T.IcosahedronGeometry(1,0));
   group(trunks,new T.CylinderGeometry(.34,1,1,7));
-  const sprays=group(branches,cedarSpray());
-  sprays.material.vertexColors=true;
   const snow=group(powder,new T.IcosahedronGeometry(1,0));
-  const meadowFull=grassChunks.filter(r=>r.length).map(r=>group(r,tuft));
-  const meadowLow=grassChunksLow.filter(r=>r.length).map(r=>group(r,tuft));
-  const grassMat=new T.MeshStandardMaterial({flatShading:true,side:T.DoubleSide});
-  for(const m of [...meadowFull,...meadowLow])m.material=grassMat;
-  let isLite=false;
-  return (season,lite=isLite)=>{
-    isLite=Boolean(lite);
-    snow.visible=season===1;
-    sprays.material.color.set([0xc8dbce,0x9ab3ca,0xc5ffff,0xceffff][season]);
+  // Keep the same branch silhouettes but spend fewer vertices far down the path.
+  const sprays=[], detailed=cedarSpray(14), simple=cedarSpray(6);
+  const boughMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+  for(const [key,rows] of groves){
+    const mesh=group(rows,simple,boughMat);
+    mesh.renderOrder=2;
+    sprays.push({mesh,z:key*10+1});
+  }
+  let lite=true;
+  const grassMat=new T.MeshLambertMaterial({side:T.DoubleSide});
+  const extraGrass=grassMat.clone();
+
+  // Deterministic eight-metre strips. The first fifth of each patch is its
+  // lightweight layer. Higher density fills in separately in full mode.
+  function patch(id,extra){
+    const garden=id===5;
+    let seed=14207+id*809+(extra?23:0);
+    const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    const count=(garden?480:592)*(extra?4:1);
+    const mesh=new T.InstancedMesh(tuft,extra?extraGrass:grassMat,count);
+    const tint=new T.Color();
+    let n=0;
+    for(let i=0;i<count;i++){
+      const z=garden?-4+random()*20:-3-(id+random())*8.2;
+      const distance=1.7+random()**1.7*5;
+      const x=garden?4.6+random()*5.3:path(z)+(i%2?1:-1)*distance;
+      if(x<rim(z)+.4||(garden&&!isClear(x,z)))continue;
+      const h=(.21+random()*.4)*Math.min(1,distance-1.55);
+      transform.position.set(x,ground(x,z)+.025,z);
+      transform.rotation.set(0,i,0);
+      const w=extra?1:1.4;
+      transform.scale.set(w,h,w);
+      transform.updateMatrix();
+      mesh.setMatrixAt(n,transform.matrix);
+      mesh.setColorAt(n++,tint.setScalar(.52+random()*.6));
+    }
+    mesh.count=n;
+    mesh.receiveShadow=true;
+    return mesh;
+  }
+  for(let id=0;id<6;id++){
+    const z=id===5?6:-7.1-id*8.2;
+    const x=id===5?7:path(z);
+    queue.add(x,z,26,()=>patch(id,false),()=>grassMat.visible);
+    queue.add(x,z,20,()=>patch(id,true),()=>extraGrass.visible);
+  }
+  function season(index,lowPower){
+    lite=lowPower;
+    snow.visible=index===1;
+    boughMat.color.set([0xc8dbce,0x9ab3ca,0xb6dbbd,0x91e292][index]);
     leaders.material.color.setScalar(snow.visible?2:1);
-    const showFull=!snow.visible&&!isLite;
-    const showLow=!snow.visible&&isLite;
-    for(const m of meadowFull)m.visible=showFull;
-    for(const m of meadowLow)m.visible=showLow;
-    if(season===0)grassMat.color.set(0xffffff);
-    else grassMat.color.setRGB(.11,1.16,3.36);
-  };
+    grassMat.visible=!snow.visible;
+    extraGrass.visible=!snow.visible&&!lite;
+    grassMat.color.set([0xe8b45a,0xedfaff,0xc4d76b,0x79c64f][index]);
+    extraGrass.color.copy(grassMat.color);
+  }
+  function update(x,z){
+    for(const s of sprays){
+      s.mesh.geometry=Math.abs(s.z-z)<(lite?11:22)?detailed:simple;
+    }
+    queue.update(x,z);
+  }
+  return {season,update,stats:queue.stats};
 }

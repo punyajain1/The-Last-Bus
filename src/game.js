@@ -6,7 +6,8 @@ import {makeTrail} from './trail.js';
 import {tileRoof,noren,weather,steam} from './evening.js';
 import {createGuide} from './guide.js';
 import {createAudio} from './audio.js';
-import {createStreamer} from './streaming.js';
+import {plantSeasons} from './seasons.js';
+import {createSceneryQueue,batchArchitecture,createStreamer} from './streaming.js';
 import {loadState,saveState,resetState,advanceDay} from './state.js';
 import {buildRoadLoop,distToRoadLoop,buildWorld,PLACES} from './world.js';
 import * as T from 'three';
@@ -16,7 +17,8 @@ import {lighting} from './light.js';
 const {state:gameState,hasSave}=loadState();
 let gs=gameState;
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(gs.settings.fov||66,1,.05,340);
-const renderer=new T.WebGLRenderer({antialias:!gs.settings.macAirMode,powerPreference:gs.settings.macAirMode?'low-power':'default'});document.body.prepend(renderer.domElement);
+const scenery=createSceneryQueue(scene);
+const renderer=new T.WebGLRenderer({antialias:true,powerPreference:gs.settings.macAirMode?'low-power':'default'});document.body.prepend(renderer.domElement);
 const applyDpr=()=>renderer.setPixelRatio(Math.min(devicePixelRatio,gs.settings.dprCap||1.0));
 document.body.classList.toggle('macAir',Boolean(gs.settings.macAirMode));
 applyDpr();renderer.setSize(innerWidth,innerHeight);
@@ -47,7 +49,7 @@ function ground(x,z){
 function surface(points,col){let g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(points.flat(),3));g.computeVertexNormals();let m=new T.Mesh(g,new T.MeshBasicMaterial({color:col,side:T.DoubleSide}));scene.add(m);return m}
 for(let i=0;i<5;i++){let pts=[],z=-205+i*22,last;for(let x=-280;x<=280;x+=6){let h=29+19*Math.sin(x*.039+i)+10*Math.cos(x*.078+i*.6)+rand()*4+(4-i)*3;let p=[x,h,z];if(last)pts.push(last,p,[x,-5,z],last,[x,-5,z],[last[0],-5,z]);last=p}surface(pts,['#ebb997','#d99b89','#bd8581','#936f77','#6b626b'][i])}
 // Sample the rim explicitly so its rock face stays sharp around every bend.
-const turf=[];
+const turf=[], meadowSurfaces=[];
 const bands=[-145,-100,-75,-50,-35,-24,-15,-8,-6,-3,-1,0,2,6,12,18,22,26,30,34,38,44,52,65,80,150];
 const rockColors=['#758378','#758378','#899477','#72836c','#76806b','#807966','#91806c','#8e786b','#856f66','#9e8270','#a59076'];
 for(let band=0;band<bands.length-1;band++){
@@ -59,8 +61,8 @@ for(let band=0;band<bands.length-1;band++){
     for(const i of [0,2,1,0,3,2])pts.push(quad[i]);
   }
   const terrain=surface(pts,rockColors[band]||'#aa996a');
-  terrain.material=new T.MeshStandardMaterial({side:T.DoubleSide,color:terrain.material.color});
-  if(band>=11) turf.push(terrain.material);
+  terrain.material=new T.MeshLambertMaterial({side:T.DoubleSide,color:terrain.material.color});
+  if(band>=11){turf.push(terrain.material);meadowSurfaces.push(terrain);}
 }
 // The river far below makes the height legible from the railing.
 const water=[];
@@ -79,13 +81,19 @@ for(let z=-89;z<=21;z+=3){
   beam.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),end.sub(start).normalize());
 }
 const path=z=>z<-42?4*Math.sin(-(z+42)*.076):6*Math.sin(-z*Math.PI/42)**2;
-let road=[];for(let z=-90;z<2;z++){let corners=[[path(z)-2.5,z],[path(z)+2.5,z],[path(z+1)+2.5,z+1],[path(z+1)-2.5,z+1]].map(([x,z])=>[x,ground(x,z)+.035,z]);for(let i of [0,1,2,0,2,3])road.push(corners[i])}const lane=surface(road,'#c6ae88');lane.material=new T.MeshStandardMaterial({color:0xc6ae88,side:T.DoubleSide});
+let road=[];for(let z=-90;z<2;z++){let corners=[[path(z)-2.5,z],[path(z)+2.5,z],[path(z+1)+2.5,z+1],[path(z+1)-2.5,z+1]].map(([x,z])=>[x,ground(x,z)+.035,z]);for(let i of [0,1,2,0,2,3])road.push(corners[i])}const lane=surface(road,'#c6ae88');lane.material=new T.MeshLambertMaterial({color:0xc6ae88,side:T.DoubleSide});
 function house(x,z,w,d,c){let y=ground(x,z);box(x,y+1.55,z,w,3.1,d,c,true);
+  const roofs=[];
+  scenery.add(x,z,36,()=>{
+    const detail=new T.Group();
+    for(const roof of roofs)tileRoof(detail,roof,false);
+    return detail;
+  });
   for(const face of [-1,1]){
     const end=z+face*d/2;
     surface([[x-w/2,y+3.09,end],[x+w/2,y+3.09,end],[x,y+3.85+w*.112,end]],c);
   }for(let side of [-1,1]){let r=box(x+side*w*.25,y+3.85,z,w*.61,.22,d+1,0x42494a);r.rotation.z=-side*.42;
-    tileRoof(scene,r,false);
+    roofs.push(r);
     for(const face of [-1,1]){
       const wx=x+side*w*.28,wz=z+face*(d/2+.08);
       const glass=box(wx,y+1.7,wz,w*.25,1,.08,0x964629);
@@ -124,20 +132,20 @@ for(const z of [3.97,4.42,4.87]){
 }
 tea('plate_large_circular_03',-1.94,1.005,5.88,.38,'x');
 // Lobed, drooping branch tips break up the outline of each cedar tier.
-const cone=new T.ConeGeometry(1,1,28,2,false);
+const cone=new T.ConeGeometry(1,1,16,1,false);
 const branch=cone.attributes.position;
 for(let i=0;i<branch.count;i++){
   const angle=Math.atan2(branch.getZ(i),branch.getX(i));
   const t=.5-branch.getY(i);
-  const tip=.5+.5*Math.cos(angle*13);
+  const tip=.5+.5*Math.cos(angle*7);
   const spread=(1.3-.42*t)*(.86+.23*tip+.08*Math.sin(angle*5));
   branch.setXYZ(i,branch.getX(i)*spread,branch.getY(i)-.19*tip*t*t,branch.getZ(i)*spread);
 }
 cone.computeVertexNormals();
 const roadCurve=buildRoadLoop(ground);
 const loopPtsEarly=roadCurve.getSpacedPoints(120);
-let foliage=[],trunks=[];for(let i=0;i<950;i++){let x=(rand()-.5)*170,z=22-rand()*137;if((x<rim(z)&&x>rim(z)-35)||Math.abs(x)<19&&z>-58||Math.abs(x-path(z))<4||distToRoadLoop(loopPtsEarly,x,z)<4.2||(x>4&&x<15&&z>0&&z<11)||(x>19&&x<32&&z>-33&&z<-19)||(x>23&&x<34&&z>-10&&z<2)||(x>-22&&x<-4&&z>-75&&z<-60)||blocks.some(([bx,bz,w,d])=>Math.abs(x-bx)<w+1&&Math.abs(z-bz)<d+1)||Math.abs(x-rim(z)+39)<6)continue;let y=ground(x,z),h=3+rand()*7;trunks.push([x,y+h*.25,z,.24,h*.5,.24]);for(let j=0;j<3;j++)foliage.push([x,y+h*(.42+j*.19),z,h*(.22-j*.042),h*.52,h*(.22-j*.042),[0x293f42,0x38524b,0x59694d][j]])}
-function batch(g,rows,c){let m=new T.InstancedMesh(g,new T.MeshStandardMaterial({color:c,flatShading:true}),rows.length),o=new T.Object3D();rows.forEach(([x,y,z,w,h,d,color],i)=>{o.position.set(x,y,z);o.scale.set(w,h,d);o.updateMatrix();m.setMatrixAt(i,o.matrix);if(color)m.setColorAt(i,new T.Color(color))});m.computeBoundingSphere();m.frustumCulled=true;scene.add(m);return m}batch(new T.ConeGeometry(1,1,8),foliage,0xffffff);batch(cube,trunks,bark);
+const foliage=[],trunks=[];for(let i=0;i<950;i++){let x=(rand()-.5)*170,z=22-rand()*137;if((x<rim(z)&&x>rim(z)-35)||Math.abs(x)<19&&z>-58||Math.abs(x-path(z))<4||distToRoadLoop(loopPtsEarly,x,z)<4.2||(x>4&&x<15&&z>0&&z<11)||(x>19&&x<32&&z>-33&&z<-19)||(x>23&&x<34&&z>-10&&z<2)||(x>-22&&x<-4&&z>-75&&z<-60)||blocks.some(([bx,bz,w,d])=>Math.abs(x-bx)<w+1&&Math.abs(z-bz)<d+1)||Math.abs(x-rim(z)+39)<6)continue;let y=ground(x,z),h=3+rand()*7;trunks.push([x,y+h*.25,z,.24,h*.5,.24]);for(let j=0;j<3;j++)foliage.push([x,y+h*(.42+j*.19),z,h*(.22-j*.042),h*.52,h*(.22-j*.042),[0x293f42,0x38524b,0x59694d][j]])}
+function batch(g,rows,c){let m=new T.InstancedMesh(g,new T.MeshStandardMaterial({color:c,flatShading:true}),rows.length),o=new T.Object3D();rows.forEach(([x,y,z,w,h,d,color],i)=>{o.position.set(x,y,z);o.scale.set(w,h,d);o.updateMatrix();m.setMatrixAt(i,o.matrix);if(color)m.setColorAt(i,new T.Color(color))});m.computeBoundingSphere();m.frustumCulled=true;scene.add(m);return m}batch(new T.ConeGeometry(1,1,6),foliage,0xffffff).renderOrder=4;batch(cube,trunks,bark);
 for(let i=0;i<8;i++){let z=-45-i*6,x=path(z)-4.1,y=ground(x,z);box(x,y+3,z,.19,6,.19,bark);box(x,y+5.7,z,1.6,.18,.17,bark);if(i<7){let nz=z-6,nx=path(nz)-4.1;let line=new T.CatmullRomCurve3([new T.Vector3(x,y+5.8,z),new T.Vector3((x+nx)/2,y+5.35,z-3),new T.Vector3(nx,ground(nx,nz)+5.8,nz)]);mesh(new T.TubeGeometry(line,8,.027,3,false),0x493f39,0,0,0)}}
 // Shop lettering is painted onto physical signs and cloth.
 function lettering(label,x,y,z,w,h,bg,ink){
@@ -169,7 +177,8 @@ box(4.7,.51,-5.5,2.2,.14,.65,wood,true);for(let sx of [3.9,5.5])box(sx,.25,-5.5,
 // Terraced vegetable beds, with timber retaining walls and planted rows.
 for(let j=0;j<4;j++){let bx=11+j*1.8,bz=-6;box(bx,.12+j*.09,bz,1.65,.24+j*.18,6.2,0x806044);box(bx-.82,.14+j*.18,bz,.12,.25,6.3,wood);
  for(let i=0;i<10;i++){let leaf=mesh(new T.IcosahedronGeometry(.3,0),i%2?0x657a48:0x839057,bx,.42+j*.18,bz-2.6+i*.57);leaf.scale.set(1.5,.7,1)}}
-for(const detail of scene.children.slice(villageStart)){
+const villageDetail=scene.children.slice(villageStart);
+for(const detail of villageDetail){
   detail.position.z+=villageOffset;
   detail.position.y+=shelf(detail.position.z);
 }
@@ -203,6 +212,7 @@ for(let layer=0;layer<4;layer++){
     previous=top;
   }
   const ridge=surface(points,['#6879ae','#435f93','#314d77','#1c3858'][layer]);
+  ridge.renderOrder=9-layer;
   ridge.material.fog=false;
   ridges.push({material:ridge.material,blue:ridge.material.color.clone(),
     amber:new T.Color([0xb77a50,0x68584a,0x354b41,0x173630][layer])});
@@ -224,11 +234,13 @@ for(let i=0;i<84;i++){
   }
 }
 batch(cube,stems,bark);
-batch(cone,boughs,0xffffff);
+const cliffCedars=batch(cone,boughs,0xffffff);
+cliffCedars.renderOrder=3;
 const snow=batch(cone,caps,0xffffff);
 
-const daylight={value:0},sunset={value:0};
-const sky=new T.Mesh(new T.SphereGeometry(285,40,24),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{daylight,sunset},vertexShader:'varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`uniform float daylight,sunset;varying vec3 dir;void main(){vec3 n=normalize(dir);float t=smoothstep(-.02,.8,n.y);vec3 c=mix(vec3(.23,.36,.63),vec3(.016,.043,.134),t);float d=distance(n,normalize(vec3(-1.,.204,-.17)));c+=vec3(.12,.09,.045)*exp(-d*7.);c=mix(c,vec3(.83,.95,1.),1.-smoothstep(.079,.082,d));vec3 day=mix(vec3(.93,1.18,1.08),vec3(.018,.75,.89),smoothstep(0.,.66,n.y));
+const daylight={value:0},sunset={value:0},spring={value:0};
+const sky=new T.Mesh(new T.SphereGeometry(285,40,24),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{daylight,sunset,spring},vertexShader:'varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`uniform float daylight,sunset,spring;varying vec3 dir;void main(){vec3 n=normalize(dir);float t=smoothstep(-.02,.8,n.y);vec3 c=mix(vec3(.23,.36,.63),vec3(.016,.043,.134),t);float d=distance(n,normalize(vec3(-1.,.204,-.17)));c+=vec3(.12,.09,.045)*exp(-d*7.);c=mix(c,vec3(.83,.95,1.),1.-smoothstep(.079,.082,d));vec3 day=mix(vec3(.93,1.18,1.08),vec3(.018,.75,.89),smoothstep(0.,.66,n.y));
+day=mix(day,mix(vec3(1.06,.82,.84),vec3(.29,.71,.99),smoothstep(0.,.6,n.y)),spring);
 float clouds=sin(n.x*21.)+.55*cos(n.y*36.+n.z*14.)+.33*cos(n.x*47.+n.y*26.);
 day=mix(day,vec3(1.5,1.48,1.28),smoothstep(.72,1.34,clouds)*(1.-smoothstep(.26,.65,n.y)));
 // Low light in the west. A narrow core gives way to a broad amber haze.
@@ -239,7 +251,9 @@ amber+=vec3(.12,.056,.014)*streak*exp(-abs(n.y-.29)*5.);
 amber+=vec3(1.51,.93,.19)*exp(-ds*4.6)+vec3(3.,1.7,.4)*exp(-ds*16.);
 amber+=vec3(7.,5.3,2.2)*(1.-smoothstep(.032,.036,ds));
 gl_FragColor=vec4(mix(mix(c,day,daylight),amber,sunset),1.);}`}));
+sky.renderOrder=20;
 scene.add(sky);
+
 // A west-facing tea window frames the gorge from the café.
 box(-4.4,.46,6,.25,.92,9,0xba8f67,true);
 box(-4.4,3.73,6,.25,.68,9,0xc8a079);
@@ -264,19 +278,20 @@ mesh(new T.CylinderGeometry(.145,.10,.16,32),0xd9bd91,tx,1.055,tz);
 mesh(new T.CylinderGeometry(.128,.128,.009,32),0x544033,tx,1.137,tz);
 mesh(new T.TorusGeometry(.069,.019,8,20),0xd9bd91,tx+.15,1.07,tz);
 for(const piece of scene.children.slice(cupStart))cup.attach(piece);
-// Deferred decorative props (plant, lantern, rice-ball) are lazy-loaded after first frame.
+// Deferred decorative props (lantern, rice-ball) are lazy-loaded after first frame.
 const crowns=[],limbs=[],flowers=[];
 for(let k=0;k<110;k++){
   const z=-88+rand()*103,x=path(z)+(rand()>.5?1:-1)*(5+rand()*26);
   if(x<rim(z)+1||blocks.some(([bx,bz,w,d])=>Math.abs(x-bx)<w+2&&Math.abs(z-bz)<d+2)||z>-9&&Math.abs(x)<7)continue;
   const y=ground(x,z),h=3+rand()*3,shade=[0xac744b,0xaf8654,0x989457,0x85905b][k%4];
+  if(Math.abs(x-path(z))<9)continue;
   limbs.push([x,y+h*.45,z,.27,h*.9,.27]);
   for(let n=0;n<5;n++){let a=n*2.4;crowns.push([x+Math.cos(a),y+h+n*.14,z+Math.sin(a),1.65,1.25,1.52,shade]);}
 }
 for(let k=0;k<450;k++){
   let z=-88+rand()*89,x=path(z)+(rand()>.5?1:-1)*(2.7+rand()*1.6);
   if(x<rim(z)+.7||z>-3.4)continue;
-  flowers.push([x,ground(x,z)+.14,z,.095,.12,.095,[0xf5d994,0xd1ad8c,0xe5cdac][k%3]]);
+  flowers.push([x,ground(x,z)+.046,z,.061,.055,.061,[0xf5d994,0xd1ad8c,0xe5cdac][k%3]]);
 }
 batch(cube,limbs,bark);const canopy=batch(new T.IcosahedronGeometry(1,1),crowns,0xffffff);
 batch(new T.IcosahedronGeometry(1,0),flowers,0xffffff);
@@ -383,7 +398,7 @@ streamer.registerLight('cafe',embers);
 const drift=steam(scene,tx,1.15,tz);
 const kettleSteam=steam(scene,-2.12,1.33,5.38);
 const world=buildWorld({scene,box,lettering,ground,blocks,camera,roadCurve,state:gs,streamer});
-const updateTrail=makeTrail(scene,path,ground,rim,rand,blocks,world.isClear);
+const trail=makeTrail(scene,scenery,path,ground,rim,rand,blocks,world.isClear);
 const signX=path(-13)-3.2,signY=ground(signX,-13);
 for(const side of [-1,1])box(signX+side*.81,signY+1,-13,.14,2.6,.15,bark,true);
 box(signX,signY+1.47,-13,1.99,1.04,.15,wood);
@@ -471,6 +486,18 @@ document.querySelector("#callDog").onclick=()=>{
   guide?.announce('You whistled · The Shiba is coming');
   persist();
 };
+// The village stays visible on the horizon. Only draw the small shopfront
+// fixtures and garden rows near the lower bend.
+const shops=new T.Group();
+for(const detail of villageDetail){
+  detail.castShadow=detail.receiveShadow=detail.material.isMeshStandardMaterial===true;
+  shops.add(detail);
+}
+batchArchitecture(shops,cube);
+streamer.registerGroup('village',shops);
+scene.add(shops);
+batchArchitecture(scene,cube);
+const garden=plantSeasons(scene,scenery,ground,blocks,[...meadowSurfaces,lane,world.loopRoadMesh]);
 const precipitation=weather(scene,camera,ground);
 for(const object of scene.children){
   if(!object.isMesh||object===sky)continue;
@@ -491,8 +518,8 @@ canopy.material.onBeforeCompile=shader=>{
 const seasons=[
   ['Autumn',0xc98843,0x97914d,0xffcf99,0xe8ac85],
   ['Winter',0xdddfea,0xe6edf3,0xffefdc,0x88acca],
-  ['Spring',0xffbebe,0x93b463,0xffe0bd,0xefcbc4],
-  ['Summer',0x76a44c,0x749348,0xffecc9,0x99cbda]
+  ['Spring',0xffabc6,0x9dbb65,0xffdfc1,0xf5c6d3],
+  ['Summer',0x488f41,0x4e9e4e,0xfff1ce,0x84cdc0]
 ];
 const timeButton=document.querySelector('#timeButton');
 const skyModes=['golden','day','dusk'];
@@ -525,7 +552,7 @@ function paintColors(){
   const leaves=blend(1,_c1),grass=_tint;
   grass.set(seasons[current][2]).lerp(_c2.set(next[2]),mix);
   for(const material of turf)material.color.copy(grass);
-  const roadColor=i=>i===1?0xc0cad7:day?0xce995e:0xc6ae88;
+  const roadColor=i=>i===1?0xc0cad7:i===2?0xe1af88:i===3?0xb8905c:day?0xce995e:0xc6ae88;
   _roadC1.set(roadColor(current)).lerp(_roadC2.set(roadColor((current+1)%4)),mix);
   lane.material.color.copy(_roadC1);
   world.setRoadColor(_roadC1.getHex());
@@ -536,21 +563,28 @@ function paintColors(){
   sun.color.set(seasons[current][3]).lerp(_c2.set(next[3]),mix);
   if(golden)sun.color.set(0xffac5b);
   else if(!day)sun.color.lerp(_blueSun,.86);
-  scene.fog.color.set(seasons[current][4]).lerp(_c2.set(next[4]),mix).lerp(golden?_fogGolden:day?_fogDay:_fogDusk,day?.83:.94);
+  scene.fog.color.set(seasons[current][4]).lerp(_c2.set(next[4]),mix).lerp(golden?_fogGolden:day?_fogDay:_fogDusk,day?(current===2?.52:.76):.94);
 }
 function paintSeason(){
   day=lightMode!=='dusk';
   golden=lightMode==='golden';
   timeButton.textContent=(golden?'Golden hour':day?'Daylight':'Blue hour')+'　·　T';
   sunset.value=Number(golden);
-  for(const r of ridges)r.material.color.copy(golden?r.amber:r.blue);
-  fill.color.set(golden?0xffdfbf:0xa2ccfe);
+  spring.value=Number(current===2);
+  for(const [i,r] of ridges.entries()){
+    if(!golden&&day&&current===2)r.material.color.set([0xa49ab8,0x7b799e,0x585e81,0x344663][i]);
+    else if(!golden&&day&&current===3)r.material.color.set([0x78a8ac,0x4c8e91,0x256665,0x143f42][i]);
+    else r.material.color.copy(golden?r.amber:r.blue);
+  }
+  fill.color.set(golden?0xffdfbf:!day?0xa2ccfe:current===2?0xffe1ed:current===3?0xb5edd6:0xa2ccfe);
   fill.groundColor.set(golden?0x967366:0x8b7897);
   sun.position.y=golden?6.4:14;
   sun.position.z=sun.target.position.z-(golden?5:12);
   daylight.value=Number(day);
-  updateTrail(current,Boolean(gs.settings.macAirMode));
+  trail.season(current,Boolean(gs.settings.macAirMode));
   shop.setSeason(current);
+  garden.setSeason(current,day,golden);
+  cliffCedars.material.color.set([0xffffff,0xdcedff,0xcaffe8,0x97ff94][current]);
   snow.visible=current===1;
   scene.fog.density=day?.011:current===1?.008:.005;
   fill.intensity=golden?1.13:day?2.05:.91;
@@ -605,6 +639,33 @@ document.addEventListener('visibilitychange',()=>{
     scheduleFrame();
   }
 });
+// The room and the village never need all their lamps at once. Keep a
+// constant number of GPU light slots as we walk to avoid shader recompiles.
+const lamps=scene.children.filter(o=>o.isPointLight);
+scene.remove(...lamps);
+const lightSlots=Array.from({length:Math.min(lamps.length,9)},()=>new T.PointLight());
+scene.add(...lightSlots);
+function assignLamps(lite) {
+  const count=lite?3:lightSlots.length;
+  const position=camera.position;
+  for(const lamp of lamps){
+    // Prefer lamps on this floor. A small bias keeps close competitors stable.
+    const otherFloor=(lamp.position.y>4)!==(playerFloor==='upstairs');
+    const cost=lamp.position.distanceToSquared(position)+(otherFloor?160:0);
+    lamp.userData.distance=lamp.visible ? cost*(lamp.userData.selected ? .84 : 1) : Infinity;
+  }
+  lamps.sort((a,b)=>a.userData.distance-b.userData.distance);
+  for(let i=0;i<lightSlots.length;i++){
+    const slot=lightSlots[i],source=lamps[i];
+    slot.visible=i<count;
+    source.userData.selected=slot.visible;
+    if(!slot.visible)continue;
+    slot.position.copy(source.position);
+    slot.color.copy(source.color);
+    slot.distance=source.distance;
+    slot.intensity=source.visible?source.intensity:0;
+  }
+}
 const draw=lighting(renderer,scene,camera,sun,Boolean(gs.settings.macAirMode));
 const move=await walker(blocks,playerFloor==='upstairs'?1.05:x,playerFloor==='upstairs'?6.74:z);
 let locationSince=0,zone=playerFloor==='upstairs'?'Upstairs Loft':'Last Bus Café';
@@ -706,7 +767,7 @@ guide=createGuide({
       document.body.classList.toggle('macAir',lite);
       draw.setLite(lite);
       streamer.setLite(lite);
-      updateTrail(current,lite);
+      trail.season(current,lite);
       needsRedraw=true;
     }
     if(patch.fov!==undefined){camera.fov=gs.settings.fov;camera.updateProjectionMatrix();needsRedraw=true;}
@@ -1359,6 +1420,8 @@ function render(now){
   else if(playerFloor==='upstairs')camera.position.set(rx,4.22+1.67+bobY,rz);
   else camera.position.set(rx,ground(rx,rz)+1.67+bobY,rz);
 
+  trail.update(rx,rz);
+  garden.animate(rawElapsed);
   precipitation(time,current===1,day,lite);
 
   const inter=getInteractable();
@@ -1397,10 +1460,20 @@ function render(now){
     morning:golden
   });
   guide.update({x:rx,z:rz,yaw,seasonIndex:current,seasonSeconds,lightMode,zone,game:gs,busPos},rawElapsed);
-  lightLane();draw(current===1||day,day,golden);
+  lightLane();
+  assignLamps(lite);
+  draw(current===1||day,day,golden);
   scheduleFrame();
 }
-onresize=()=>{applyDpr();renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()};onresize();
+onresize=()=>{
+  applyDpr();
+  renderer.setSize(innerWidth,innerHeight);
+  camera.aspect=innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  // Resizing clears the canvas even when a guide has paused the render loop.
+  needsRedraw=true;
+};
+onresize();
 requestAnimationFrame(now=>{
   stepSimulation(FIXED_DT,now*.001);
   render(now);
@@ -1408,10 +1481,7 @@ requestAnimationFrame(now=>{
   setTimeout(()=>loading.remove(),480);
   // Lazy-load non-essential downstairs props after the first frame is painted.
   loadDeferredModels(renderer,(name,gltf)=>{
-    if(name==='plant'){
-      for(const zz of [3.12,8.85])placeModel(scene,gltf.scene,-4.22,1.01,zz,.8);
-      for(const side of [-1,1])placeModel(scene,gltf.scene,side*3.44,.076,.46,1.22);
-    }else if(name==='lantern'){
+    if(name==='lantern'){
       placeModel(scene,gltf.scene,-2.28,1.005,3.05,.62);
     }else if(name==='rice-ball'){
       placeModel(scene,gltf.scene,-1.94,1.04,5.88,.16);

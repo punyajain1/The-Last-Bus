@@ -363,7 +363,7 @@ export function createGuide({
   mapBtn.onclick = () => toggle('map');
   journalBtn.onclick = () => toggle('notebook');
   controlBtn.onclick = () => toggle('controls');
-  seasonBtn.onclick = () => toggle('notebook');
+  seasonBtn.onclick = () => toggle('calendar');
 
   // --- Village favor board dialog ---
   function openBoard() {

@@ -778,6 +778,7 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
       if (x > 4.5 && x < 29 && z > -6 && z < 6) return false;
       return true;
     },
+    loopRoadMesh,
     setRoadColor(colorHex) {
       loopRoadMesh.material.color.set(colorHex);
     },
