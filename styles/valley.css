@@ -1,0 +1,993 @@
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #232f38;
+  color: #ffefd5;
+  font: 15px Georgia, serif;
+  overflow: hidden;
+}
+
+canvas {
+  display: block;
+  width: 100vw;
+  height: 100dvh;
+}
+
+button {
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+}
+
+button:focus-visible {
+  outline: 2px solid #edaa62;
+  outline-offset: 3px;
+}
+
+button:hover {
+  color: #ffcf84;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 2px 6px;
+  border: 1px solid #ffefd555;
+  border-radius: 3px;
+  background: #1b2a2980;
+  font: 11px/1.25 ui-monospace, SFMono-Regular, monospace;
+  text-align: center;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+}
+
+/* HUD */
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(#15212e58, transparent 19%, transparent 66%, #160e0b99);
+  text-shadow: 0 2px 7px #221813;
+}
+
+#hud button {
+  text-shadow: inherit;
+  padding: 6px 0;
+}
+
+.header,
+.footer,
+.actions,
+.headerRight {
+  display: flex;
+  align-items: center;
+}
+
+.header,
+.footer {
+  position: absolute;
+  left: 4vw;
+  right: 4vw;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.header {
+  top: 2.8vh;
+}
+
+.headerRight {
+  gap: 20px;
+}
+
+.footer {
+  bottom: 3.4vh;
+  font: 13px system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.2px;
+}
+
+/* Season seal button + progress meter */
+#season {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+}
+
+#seal {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 3px;
+  background: #b74a2c;
+  color: #fff2d6;
+  font: bold 15px/1 "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
+  box-shadow: 0 2px 8px #1a120d66, inset 0 0 0 1px #ffefd544;
+  text-shadow: none;
+}
+
+#season > span {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+#seasonName {
+  font: italic 17px/1 Georgia, serif;
+  letter-spacing: 0.02em;
+}
+
+.meter {
+  display: block;
+  width: 82px;
+  height: 2px;
+  background: #ffefd538;
+  overflow: hidden;
+  border-radius: 2px;
+}
+
+#progress {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: linear-gradient(90deg, #ffcf84, #fff0cb);
+  transition: width 0.35s linear;
+}
+
+#timeButton,
+#muteBtn {
+  font: 13px system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.2px;
+}
+
+#muteBtn[aria-pressed="true"] {
+  opacity: 0.68;
+}
+
+/* Restrained scrolling compass */
+.comp {
+  position: absolute;
+  top: 3vh;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(290px, 44vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  font: 11px ui-monospace, SFMono-Regular, monospace;
+  letter-spacing: 2px;
+}
+
+#scale {
+  position: relative;
+  width: 100%;
+  height: 24px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+}
+
+#scale::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 1px;
+  height: 11px;
+  background: #ffe0aa;
+  transform: translateX(-50%);
+  box-shadow: 0 0 6px #ffcf84aa;
+}
+
+.compassTape {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  height: 100%;
+  will-change: transform;
+}
+
+.compassTape .tick {
+  position: absolute;
+  top: 2px;
+  width: 1px;
+  height: 5px;
+  background: #ffefd566;
+  transform: translateX(-50%);
+}
+
+.compassTape .tick.mid {
+  height: 7px;
+  background: #ffefd599;
+}
+
+.compassTape .tick.major {
+  height: 9px;
+  background: #ffefd5dd;
+}
+
+.compassTape .tick b {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  font: 600 10px/1 ui-monospace, SFMono-Regular, monospace;
+  letter-spacing: 1px;
+  color: #ffefd5e6;
+}
+
+#bearing {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: #ffe0aa;
+  opacity: 0.9;
+}
+
+#waypoint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #172826b8;
+  border: 1px solid #edaa6266;
+  font: 11px/1.2 system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.04em;
+  color: #ffefd5;
+  white-space: nowrap;
+}
+
+#waypoint[hidden] {
+  display: none;
+}
+
+#needle {
+  display: inline-block;
+  color: #f4aa59;
+  font-size: 13px;
+  line-height: 1;
+}
+
+/* Transient status announcement */
+#announcement {
+  position: absolute;
+  top: 15vh;
+  left: 50%;
+  transform: translate(-50%, -8px);
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: #182725cc;
+  border: 1px solid #f4c88755;
+  font: italic 14px/1.3 Georgia, serif;
+  letter-spacing: 0.02em;
+  color: #fff2d4;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+
+#announcement.shown {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.location {
+  position: absolute;
+  top: 12vh;
+  left: 4vw;
+  transition: opacity 1.2s;
+}
+
+.location.faded {
+  opacity: 0;
+}
+
+.ey {
+  font: 11px system-ui, -apple-system, sans-serif;
+  letter-spacing: 3px;
+  color: #ffe0aa;
+}
+
+h1 {
+  font: italic 32px Georgia, serif;
+  margin: 6px 0;
+}
+
+.actions {
+  gap: 1.5vw;
+  flex-wrap: wrap;
+}
+
+.actions kbd {
+  margin-right: 4px;
+}
+
+#controlBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid #ffefd566;
+  font: 600 12px/1 system-ui, -apple-system, sans-serif;
+}
+
+#dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  transform: translate(-50%, -50%);
+  background: #fff8df;
+  border-radius: 100%;
+  box-shadow: 0 1px 5px #382c24;
+}
+
+#help {
+  white-space: pre-wrap;
+  max-width: 52vw;
+}
+
+body.resting #hud {
+  background: none;
+}
+
+body.resting :is(.location, .comp, #dot, .header, .actions, #announcement),
+body:has(dialog[open]) #hud,
+body.hideHud #hud {
+  visibility: hidden;
+}
+
+body.resting #help {
+  opacity: 0.78;
+}
+
+/* Dialog base */
+dialog {
+  color: #3d3022;
+  background: #f5e6c0;
+  padding: 0;
+  max-width: 94vw;
+  max-height: 92dvh;
+  box-shadow: 0 18px 50px #16101388;
+  border: 4px double #9a835e;
+  border-radius: 3px;
+}
+
+#note button,
+#resume,
+#unpin {
+  color: #ffeacc;
+  background: #334b48;
+  font: 13px system-ui, -apple-system, sans-serif;
+  border-radius: 2px;
+}
+
+#note button:hover,
+#resume:hover {
+  color: #fff5df;
+  background: #415e59;
+}
+
+/* Fumi's note */
+#note {
+  width: 420px;
+  transform: rotate(-1deg);
+  padding: 30px 34px;
+  font: italic 19px/1.55 Georgia, serif;
+}
+
+#note::backdrop {
+  background: #24150e55;
+  backdrop-filter: blur(3px);
+}
+
+#note small {
+  font: 11px system-ui, -apple-system, sans-serif;
+  color: #855535;
+  letter-spacing: 2px;
+}
+
+#note span {
+  float: right;
+  font-style: normal;
+  border: 2px solid #b34c38;
+  color: #b34c38;
+  padding: 3px 7px;
+  transform: rotate(-5deg);
+}
+
+#note button {
+  margin-top: 8px;
+  padding: 10px 14px;
+}
+
+/* Harunoki field guide */
+#paper {
+  width: min(760px, 94vw);
+  overflow: hidden;
+  display: none;
+  flex-direction: column;
+}
+
+#paper[open] {
+  display: flex;
+}
+
+#paper::backdrop {
+  background: #1b171359;
+  backdrop-filter: blur(3px);
+}
+
+#paper header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 20px;
+  border-bottom: 1px solid #cbb78e;
+  background: #eedbb0;
+  font: 11px system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.22em;
+  color: #6b4e34;
+}
+
+#closeMap {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+  background: transparent;
+  color: #4f3d2b;
+}
+
+#closeMap:hover {
+  background: #00000010;
+  color: #2c2015;
+}
+
+#paper nav {
+  display: flex;
+  gap: 6px;
+  padding: 10px 20px 0;
+  background: #eedbb0;
+  border-bottom: 1px solid #cbb78e;
+}
+
+#paper nav button {
+  padding: 8px 16px;
+  border-radius: 3px 3px 0 0;
+  background: transparent;
+  color: #66513a;
+  font: 600 13px system-ui, -apple-system, sans-serif;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  margin-bottom: -1px;
+}
+
+#paper nav button:hover {
+  background: #f5e6c080;
+  color: #36281c;
+}
+
+#paper nav button[aria-current="page"] {
+  background: #f5e6c0;
+  color: #254e46;
+  border-color: #cbb78e;
+}
+
+.sheet {
+  padding: 18px 20px;
+  overflow: auto;
+  max-height: calc(92dvh - 155px);
+}
+
+.sheet h2 {
+  font: italic 24px/1.15 Georgia, serif;
+  margin: 0 0 8px;
+  color: #2e291e;
+}
+
+.sheet p {
+  margin: 14px 0 0;
+  font: 13px/1.55 system-ui, -apple-system, sans-serif;
+  color: #5b4a36;
+}
+
+/* Trail map page */
+#map:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(250px, 340px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+#paper svg#chart {
+  width: 100%;
+  height: auto;
+  display: block;
+  border: 2px solid #9f8a62;
+  border-radius: 2px;
+  background: #e4deb9;
+  box-shadow: inset 0 0 0 1px #ffffff55;
+}
+
+.mapLabels text {
+  fill: #2f4236;
+  font: italic 600 4.3px Georgia, serif;
+  paint-order: stroke;
+  stroke: #e4deb9cc;
+  stroke-width: 1.4px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.mapLabels .waterText {
+  fill: #2a534a;
+  stroke: #8ab3aacc;
+  font-size: 3.4px;
+  letter-spacing: 0.25px;
+}
+
+.mapStop {
+  cursor: pointer;
+}
+
+.mapStop .stopDot {
+  fill: #fff8de;
+  stroke: #264c44;
+  stroke-width: 0.6;
+  transition: fill 0.2s, stroke 0.2s;
+}
+
+.mapStop .stopCore {
+  fill: #264c44;
+}
+
+.mapStop.visited .stopDot {
+  fill: #cfe2c7;
+}
+
+.mapStop.active .stopDot {
+  fill: #ffe3b8;
+  stroke: #b44a29;
+  stroke-width: 0.8;
+}
+
+.mapStop.active .stopCore {
+  fill: #b44a29;
+}
+
+.mapStop:hover .stopDot,
+.mapStop:focus-visible .stopDot {
+  stroke: #b44a29;
+  stroke-width: 0.9;
+}
+
+.directory {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mapHint {
+  font: 13px/1.4 system-ui, -apple-system, sans-serif;
+  color: #6b563c;
+}
+
+#places {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.placeBtn {
+  width: 100%;
+  padding: 9px 11px;
+  text-align: left;
+  background: #fcf4df;
+  color: #3a2d20;
+  border: 1px solid #cbb78e;
+  border-radius: 3px;
+}
+
+.placeBtn:hover {
+  background: #fff9ec;
+  color: #261d14;
+  border-color: #9e7f52;
+}
+
+.placeBtn.active:hover {
+  background: #2f5f56;
+  color: #fff2d6;
+  border-color: #1f413a;
+}
+
+.placeBtn.active {
+  background: #254e46;
+  color: #fff2d6;
+  border-color: #1f413a;
+}
+
+.placeBtn.active small,
+.placeBtn.active .placeDist {
+  color: #ffe2ad;
+}
+
+.placeTitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.placeTitle strong {
+  font: 600 13.5px/1.2 system-ui, -apple-system, sans-serif;
+}
+
+.placeDist {
+  font: normal 11.5px ui-monospace, SFMono-Regular, monospace;
+  color: #5c6e59;
+  white-space: nowrap;
+}
+
+.placeBtn small {
+  display: block;
+  margin-top: 2px;
+  font: 12px/1.3 system-ui, -apple-system, sans-serif;
+  color: #715d45;
+}
+
+#unpin {
+  align-self: flex-start;
+  padding: 7px 12px;
+  background: #8f4731;
+  color: #fff2da;
+}
+
+#unpin:hover {
+  background: #a55238;
+  color: #fff7e6;
+}
+
+/* Seasons calendar page */
+#seasonCards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.seasonCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  text-align: left;
+  background: #fcf4df;
+  color: #382b1e;
+  border: 1px solid #cbb78e;
+  border-radius: 3px;
+}
+
+.seasonCard:hover {
+  background: #fff9ec;
+  color: #261d14;
+  border-color: var(--seal);
+}
+
+.seasonCard.active {
+  background: #254e46;
+  color: #fff2d6;
+  border-color: var(--seal);
+  box-shadow: inset 0 0 0 1px var(--seal);
+}
+
+.seasonCard.active small {
+  color: #ffe2ad;
+}
+
+.seasonCard.active:hover {
+  background: #2f5f56;
+  color: #fff2d6;
+}
+
+.cardSeal {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 3px;
+  background: var(--seal);
+  color: #fff4da;
+  font: bold 19px/1 "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cardBody strong {
+  font: italic 17px/1.1 Georgia, serif;
+}
+
+.cardBody small {
+  font: 12px/1.35 system-ui, -apple-system, sans-serif;
+  color: #6b573e;
+}
+
+#seasonStatus {
+  margin: 8px 0;
+  font: 12.5px/1.4 ui-monospace, SFMono-Regular, monospace;
+  color: #465445;
+}
+
+.calendarLine {
+  padding: 10px 12px;
+  background: #ebd8ae;
+  border: 1px solid #cbb78e;
+  border-radius: 3px;
+}
+
+#yearTrack {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.yearSeg {
+  position: relative;
+  height: 22px;
+  background: #d8c79d;
+  border-radius: 2px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.yearSeg i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: var(--seal);
+  opacity: 0.72;
+}
+
+.yearSeg span {
+  position: relative;
+  z-index: 1;
+  font: bold 12px/1 "Hiragino Mincho ProN", "Yu Mincho", Georgia, serif;
+  color: #4b3b29;
+}
+
+.yearSeg.past span {
+  color: #fff8e8;
+  text-shadow: 0 1px 2px #1c151088;
+}
+
+.yearSeg.current {
+  box-shadow: inset 0 0 0 1.5px #254e46;
+}
+
+#skyChoices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.skyPill {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  text-align: left;
+  background: #fcf4df;
+  color: #3a2d20;
+  border: 1px solid #cbb78e;
+  border-radius: 3px;
+}
+
+.skyPill:hover {
+  background: #fff9ec;
+  color: #261d14;
+  border-color: #9e7f52;
+}
+
+.skyPill.active {
+  background: #334b48;
+  color: #fff2d6;
+  border-color: #223532;
+}
+
+.skyPill strong {
+  font: 600 13px/1.2 system-ui, -apple-system, sans-serif;
+}
+
+.skyPill small {
+  font: 11.5px/1.3 system-ui, -apple-system, sans-serif;
+  color: #6b573e;
+}
+
+.skyPill.active small {
+  color: #ffe2ad;
+}
+
+.skyPill.active:hover {
+  background: #3f5d59;
+  color: #fff2d6;
+}
+
+/* Controls sheet */
+#bindings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  margin-top: 12px;
+}
+
+.bindingRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  background: #fcf4df;
+  border: 1px solid #d4c29b;
+  border-radius: 3px;
+  font: 12.5px/1.35 system-ui, -apple-system, sans-serif;
+  color: #463829;
+}
+
+.bindingRow kbd {
+  flex-shrink: 0;
+  min-width: 78px;
+  background: #334b48;
+  color: #fff0cc;
+  border-color: #253835;
+}
+
+#paper footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid #cbb78e;
+  background: #eedbb0;
+  font: 12.5px system-ui, -apple-system, sans-serif;
+  color: #5b4a36;
+}
+
+#resume {
+  padding: 9px 14px;
+}
+
+/* Loading illustration */
+#loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 5;
+  color: #f7eac9;
+  font-size: 22px;
+  letter-spacing: 1px;
+  isolation: isolate;
+  overflow: hidden;
+  text-align: center;
+  background:
+    radial-gradient(ellipse at 50% 30%, #ffedac 0%, #efad62 26%, transparent 62%),
+    linear-gradient(#88999a, #da7651 45%, #244a40 65%);
+  transition: opacity 0.45s ease;
+}
+
+#loading.done {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#loading svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+}
+
+#loading .intro {
+  margin-top: 24vh;
+  color: #ffecca;
+  text-shadow: 0 2px 10px #1d332c;
+}
+
+.intro div {
+  font: italic clamp(38px, 6.2vw, 82px) Georgia, serif;
+  letter-spacing: -0.03em;
+  margin: 0.18em 0;
+}
+
+.intro small {
+  font: 12px system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.26em;
+}
+
+.intro span {
+  display: block;
+  margin-top: 2.4em;
+  font: 13px system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.11em;
+}
+
+/* Responsive */
+@media (max-width: 850px) {
+  .footer {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .actions {
+    gap: 14px;
+  }
+  #help {
+    max-width: 92vw;
+  }
+  h1 {
+    font-size: 28px;
+  }
+  #map:not([hidden]) {
+    grid-template-columns: 1fr;
+  }
+  #paper svg#chart {
+    max-width: 320px;
+    margin: 0 auto;
+  }
+  #bindings,
+  #seasonCards,
+  #skyChoices {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .comp {
+    display: none;
+  }
+  .actions,
+  .footer {
+    font-size: 11px;
+  }
+  .actions {
+    gap: 10px;
+  }
+  .headerRight {
+    gap: 12px;
+  }
+  #timeButton,
+  #muteBtn {
+    font-size: 11px;
+  }
+  #paper footer {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+}
