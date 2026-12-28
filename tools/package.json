@@ -1,0 +1,11 @@
+{
+  "name": "harunoki-art-build",
+  "private": true,
+  "scripts": { "build": "node build-furnishings.mjs" },
+  "devDependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "sharp": "0.35.6"
+  }
+}

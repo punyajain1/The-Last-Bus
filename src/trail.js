@@ -122,7 +122,7 @@ export function makeTrail(scene, queue, path, ground, rim, rand, blocks, isClear
     put(rocks,x,ground(x,z)+.033,z,r,r*.29,r*.76,i%2?0x936f50:0xb39973,i);
   }
   const leaders=group(tips,new T.ConeGeometry(1,1,7));
-  group(rocks,new T.IcosahedronGeometry(1,0));
+  const stones=group(rocks,new T.IcosahedronGeometry(1,0));
   group(trunks,new T.CylinderGeometry(.34,1,1,7));
   const snow=group(powder,new T.IcosahedronGeometry(1,0));
   // Keep the same branch silhouettes but spend fewer vertices far down the path.
@@ -136,6 +136,16 @@ export function makeTrail(scene, queue, path, ground, rim, rand, blocks, isClear
   let lite=true;
   const grassMat=new T.MeshLambertMaterial({side:T.DoubleSide});
   const extraGrass=grassMat.clone();
+  const breeze={value:new T.Vector2()};
+  for(const material of [grassMat,extraGrass]){
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.breeze=breeze;
+      shader.vertexShader='uniform vec2 breeze;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        float gust=sin(breeze.x*1.8+instanceMatrix[3].x*.74+instanceMatrix[3].z);
+        transformed.x+=max(0.,position.y)*(.12+.18*gust)*breeze.y;`);
+    };
+  }
 
   // Deterministic eight-metre strips. The first fifth of each patch is its
   // lightweight layer. Higher density fills in separately in full mode.
@@ -181,7 +191,9 @@ export function makeTrail(scene, queue, path, ground, rim, rand, blocks, isClear
     grassMat.color.set([0xe8b45a,0xedfaff,0xc4d76b,0x79c64f][index]);
     extraGrass.color.copy(grassMat.color);
   }
-  function update(x,z){
+  function update(x,z,time,weather){
+    breeze.value.set(time,weather.wind);
+    stones.material.color.setScalar(1-weather.rain*.43);
     for(const s of sprays){
       s.mesh.geometry=Math.abs(s.z-z)<(lite?11:22)?detailed:simple;
     }

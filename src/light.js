@@ -128,7 +128,7 @@ export function lighting(renderer, scene, camera, sun, initialLite = true) {
     if (Math.abs(anchor - camera.position.z) > (liteMode ? 12 : 9)) {
       anchor = camera.position.z;
       sun.target.position.z = anchor;
-      sun.position.z = anchor - (golden ? 5 : 12);
+      sun.position.z = anchor - (12 - 7 * golden);
       renderer.shadowMap.needsUpdate = true;
     }
 

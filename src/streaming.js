@@ -57,6 +57,8 @@ export function createStreamer({ houses, villageOffset }) {
 
   // Fallback sector table if Worker is unavailable.
   const fallbackDefs = [
+    { id: 'station', x: -2.5, z: -76, load: 44, unload: 54, light: 24 },
+    { id: 'forest', x: -2.5, z: -94, load: 46, unload: 55, light: 26 },
     { id: 'cafe', x: 0, z: 6, load: 38, unload: 46, light: 28 },
     { id: 'garden', x: 9, z: 5.7, load: 34, unload: 42, light: 22 },
     { id: 'turnaround', x: 2.5, z: -47, load: 56, unload: 66, light: 30 },

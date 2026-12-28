@@ -103,9 +103,9 @@ export function plantSeasons(scene, queue, ground, blocks, surfaces) {
     [[-5.25,2.35,3.55],[-5.23,9.72,4.3],[-3.85,-5.6,4.3],[4.82,-8.1,4.85]],
     [[-1.6,-13,5.6],[9.32,-15,5.2],[1.4,-21,4.6],[9.9,-25,5.8]],
     [[-.5,-29,4.8],[9.5,-32,5.7],[-3.9,-37,5.25],[7.4,-40,4.7]],
-    [[-4.3,-45,5.2],[8.1,-46,4.6],[-3.3,-54,5],[6.1,-57,4.7]],
+    [[-4.3,-45,5.2],[8.1,-46,4.6],[-3.3,-54,5],[5.32,-59.42,4.7]],
     [[-7.2,-59,5.5],[-15.8,-63.3,5.35],[-5.3,-68,4.5],[8,-68,5.1]],
-    [[-1.3,-74,5.1],[6,-78,5],[-5,-82,5.4]],
+    [[-3.95,-73.6,5.1],[6,-78,5],[-5,-82,5.4]],
     [[16.4,-22,5.4],[16,-30,5.2],[26,-34,4.8],[20,-6.7,5.6]]
   ];
   // One baked wash follows the terrain and paths, including uneven slopes.
@@ -137,6 +137,15 @@ export function plantSeasons(scene, queue, ground, blocks, surfaces) {
       const a=n*2.4,r=Math.sqrt(dice())*h*.69;
       shadow(x+2.5+r*Math.cos(a),z+1.1+r*.7*Math.sin(a),.21+dice()*.86,.15+dice()*.25);
     }
+  }
+  // Ground the larger fixtures in the same baked shade as the trees.
+  for (const [x,z,w,d] of [
+    [-8,-49.54,4.3,1.04], [-9.73,-48.91,1.2,.38], [-6.45,-48.89,1.04,.78],
+    [-3.76,-50.77,1.5,1.93], [7.4,-56.8,1.58,1.12],
+    [7.35,-55.62,.46,.41], [6.56,-56,.46,.41],
+  ]) {
+    ctx.globalAlpha=.68;
+    ctx.drawImage(brush,x-w,z-d,2*w,2*d);
   }
   // Keep clamp-to-edge samples outside the planting area neutral.
   ctx.resetTransform();
@@ -252,12 +261,13 @@ export function plantSeasons(scene, queue, ground, blocks, surfaces) {
     setSeason(i,day,golden) {
       const spring=i===2;
       leaves.map=spring?petalMap:leafMap;
-      leaves.color.set([0xf68c38,0xedf6fc,0xffdee7,0x69bd49][i]).multiplyScalar(day?(golden?.84:1):.31);
+      leaves.color.set([0xf68c38,0xedf6fc,0xffdee7,0x69bd49][i]).multiplyScalar(.31+.69*day-.16*golden);
       shrubs.color.set([0xc4aa6d,0xcdd8df,0xe2f8ab,0x9cffab][i]);
       flowers.visible=spring||i===3;
       flowers.map=spring?petalMap:leafMap;
       flowers.color.set(spring?0xffbdca:0xa9c7ff);
-      if(!day){shrubs.color.multiplyScalar(.35);flowers.color.multiplyScalar(.46);}
+      shrubs.color.multiplyScalar(.35+.65*day);
+      flowers.color.multiplyScalar(.46+.54*day);
       petals.visible=drift.visible=spring;
     }
   };

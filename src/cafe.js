@@ -201,7 +201,7 @@ export function cafe(scene, box, lettering, camera, path, ground, onEvent) {
     chat = 0,
     lineIndex = 0,
     spokenLine = '';
-  let cupsServed = Number(localStorage.getItem('harunokiCupsServed')) || 0;
+  let cupsServed = 0;
   function talk() {
     if (stage === 'served') {
       spokenLine = 'Nao always finishes her cup before the climb back down.';
@@ -235,12 +235,25 @@ export function cafe(scene, box, lettering, camera, path, ground, onEvent) {
   slip.rotation.set(-0.19, -Math.PI / 2, 0, 'YXZ');
   ticket.visible = false;
   let open = false,
+    busBusy = false,
     stage = 'away',
     elapsed = 0,
     travel = 0,
     clock = 0;
   const walkTime = 30;
-  function enter(next) {
+  function restore(saved) {
+    cupsServed = saved.cupsServed || 0;
+    setOpen(saved.open);
+    const orders = ['waiting','cup','scooped','pouring','ready'];
+    const activeOrder = saved.customer === 'nao' || saved.brewStep > 0;
+    travel = activeOrder ? walkTime : 0;
+    enter(activeOrder ? orders[saved.brewStep] || 'waiting' : open && !busBusy ? 'incoming' : 'away', true);
+    if (stage === 'ready') {
+      coffee.position.y = .205;
+      coffee.scale.x = coffee.scale.z = .114;
+    }
+  }
+  function enter(next, silent=false) {
     const prev = stage;
     stage = next;
     elapsed = 0;
@@ -253,13 +266,13 @@ export function cafe(scene, box, lettering, camera, path, ground, onEvent) {
     tray.scale.setScalar(1);
     tray.position.set(3.08, 1.18, stage === 'served' ? 5.18 : 5.68);
     ticket.visible = ['waiting', 'cup', 'scooped', 'pouring', 'ready'].includes(stage);
+    if (silent) return;
     if (stage === 'waiting' && prev !== 'waiting') onEvent?.('arrived');
     if (stage === 'cup') onEvent?.('cup');
     if (stage === 'scooped') onEvent?.('scoop');
     if (stage === 'pouring') onEvent?.('kettle');
     if (stage === 'served') {
       cupsServed += 1;
-      localStorage.setItem('harunokiCupsServed', String(cupsServed));
       onEvent?.('served');
     }
     if (stage === 'ready' && prev === 'pouring') onEvent?.('ready');
@@ -269,7 +282,7 @@ export function cafe(scene, box, lettering, camera, path, ground, onEvent) {
     welcome.visible = open;
     closed.visible = !open;
     onEvent?.('door', open);
-    if (open && stage === 'away') enter('incoming');
+    if (open && stage === 'away' && !busBusy) enter('incoming');
     if (!open && stage === 'incoming') enter('leaving');
   }
   function setOpen(nextOpen) {
@@ -323,7 +336,7 @@ export function cafe(scene, box, lettering, camera, path, ground, onEvent) {
     return '';
   }
   const wetGroundsColor = new T.Color(0x24130b);
-  function update(time, dt) {
+  function update(time, dt, morning) {
     chime.rotation.x = 0.09 * Math.sin(time * 2.2) + 0.03 * Math.sin(time * 3.6);
     elapsed += dt;
     clock += dt;
@@ -355,8 +368,8 @@ export function cafe(scene, box, lettering, camera, path, ground, onEvent) {
       }
       if (elapsed > 14) enter('leaving');
     }
-    if (stage === 'away' && open && elapsed > 25) enter('incoming');
-    updateResidents(clock, stage, travel / walkTime, elapsed, chat > 5.7);
+    if (stage === 'away' && open && !busBusy && elapsed > 25) enter('incoming');
+    updateResidents(clock, stage, travel / walkTime, elapsed, chat > 5.7, morning);
   }
   function canPass(x, z) {
     return (!ticket.visible && stage !== 'served') || Math.hypot(x - 2.12, z - 5.14) > 0.63;
@@ -365,6 +378,8 @@ export function cafe(scene, box, lettering, camera, path, ground, onEvent) {
     canPass,
     toggle,
     setOpen,
+    setBusBusy(flag) { busBusy = Boolean(flag); },
+    restore,
     pour,
     talk,
     message,

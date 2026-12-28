@@ -45,7 +45,7 @@ export function companion(scene, models, ground, rim, blocks = [], initialPuppy 
 
   if (following && initialPuppy) {
     rest.stop();
-    dog.position.set(initialPuppy.x || 0, ground(initialPuppy.x || 0, initialPuppy.z || 6) + 0.12, initialPuppy.z || 6);
+    dog.position.set(initialPuppy.x || 0, ground(initialPuppy.x || 0, initialPuppy.z ?? 6) + 0.12, initialPuppy.z ?? 6);
   }
 
   function play(name) {
@@ -100,14 +100,20 @@ export function companion(scene, models, ground, rim, blocks = [], initialPuppy 
     }
   }
 
-  function sitBeside(px, pz, py) {
+  function sitBeside(px, py, pz, facing = 2.31) {
     if (inBasket) return;
     following = false;
     resting = true;
     steps.length = 0;
-    dog.position.set(px, py, pz);
-    rest.stop();
-    play('Idle');
+    bed.set(px, py, pz);
+    dog.position.copy(bed);
+    dog.rotation.y = facing;
+    active?.stop();
+    active = null;
+    rest.reset().play();
+    rest.paused = true;
+    rest.time = rest.getClip().duration;
+    mixer.update(0);
   }
 
   function pet() {
@@ -148,12 +154,12 @@ export function companion(scene, models, ground, rim, blocks = [], initialPuppy 
 
     const last = steps.at(-1);
     destination.copy(player).setY(0);
-    if (!last || last.distanceTo(destination) > 0.35) steps.push(destination.clone());
+    if (following && (!last || last.distanceTo(destination) > 0.35)) steps.push(destination.clone());
     if (steps.length > 1500) steps.splice(2, 1);
 
     if (!following) {
       const breathSpeed = petting > 0 ? 4.5 : 2;
-      if (resting && rest.isRunning()) {
+      if (resting && rest.paused) {
         body.scale.x = bodyScale.x * (1 + (petting > 0 ? 0.05 : 0.036) * Math.sin(time * breathSpeed));
         dog.position.y = bed.y + 0.02 + 0.005 * Math.sin(time * breathSpeed);
       } else {

@@ -1,3 +1,5 @@
+import {postcardTexture} from './home.js';
+import {busAt} from './clock.js';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { villager } from './villagers.js';
@@ -230,7 +232,7 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
   lettering('階段 ↓', 3.25, upY + 0.72, 5.14, 0.92, 0.28, '#39281d', '#fce3bc');
   // Downstairs stair corner marker.
   box(3.55, 0.4, 9.45, 0.9, 0.8, 0.75, 0x4d3123);
-  lettering('↑ Loft', 3.55, 1.55, 9.95, 0.88, 0.27, '#39281d', '#fce3bc');
+  lettering('↑ Loft', 3.55, 1.55, 9.95, 0.88, 0.27, '#39281d', '#fce3bc').rotation.y = Math.PI;
 
   // Framed photo slots on the upstairs south wall.
   const photoFrames = [];
@@ -252,8 +254,13 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
     photoFrames.forEach((mesh, i) => {
       const p = photos[i];
       if (!p || !p.dataUrl) {
-        mesh.material.map = null;
-        mesh.material.color.set(0xd9cbb0);
+        mesh.userData.url = null;
+        // A seasonal print fills each frame until the player hangs a photograph.
+        if (mesh.material.map && mesh.material.map === mesh.userData.print) return;
+        mesh.material.map?.dispose();
+        mesh.userData.print=postcardTexture(['紅葉','初雪','桜の朝','夏の雲'][i],i);
+        mesh.material.map=mesh.userData.print;
+        mesh.material.color.set(0xffffff);
         mesh.material.needsUpdate = true;
         return;
       }
@@ -261,6 +268,9 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
       mesh.userData.url = p.dataUrl;
       const img = new Image();
       img.onload = () => {
+        if (mesh.userData.url !== p.dataUrl) return;
+        mesh.material.map?.dispose();
+        mesh.userData.print=null;
         const tex = new T.Texture(img);
         tex.colorSpace = T.SRGBColorSpace;
         tex.needsUpdate = true;
@@ -677,7 +687,7 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
   // Bus schedule loop animation.
   const busPos = new T.Vector3();
   const busTan = new T.Vector3();
-  let busClock = 0; // start idling at bus shelter on first morning!
+  const stopT = roadCurve.getLengths(LOOP_WAYPOINTS.length * 24)[4 * 24] / roadCurve.getLength();
   let busIdle = true;
   let busWasIdle = true;
   let onBusBrake = null;
@@ -686,7 +696,7 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
   const _west = new T.Vector3(-1, 0, 0);
   // Pre-register NPC visibility with sector streaming.
   streamer?.registerGroup('bathhouse', jun.root);
-  function update(time, dt, curState, isRainy) {
+  function update(time, dt, curState, isRainy, naoAway) {
     const cafeActive = streamer ? streamer.isSectorActive('cafe') : true;
     const bathActive = streamer ? streamer.isSectorActive('bathhouse') : true;
     const ghActive = streamer ? streamer.isSectorActive('greenhouse') : true;
@@ -702,19 +712,10 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
     ridgeFlask.visible = Boolean(curState.npcs?.naoHasFlask);
     cupPair.forEach((c, idx) => (c.visible = idx === 0 || curState.cafe?.brewStep === 0 || curState.cafe?.cupChoice !== idx));
 
-    // Red rural bus cycle: 0..24s idle at turnaround (t=0.31 approx), then 52s driving full mountain loop.
-    busClock += dt;
-    const cycle = 76;
-    const phase = busClock % cycle;
-    const stopT = 0.255; // Bus turnaround near (0.5, -47)
-    let u = stopT;
-    if (phase < 24) {
-      u = stopT;
-      busIdle = true;
-    } else {
-      busIdle = false;
-      u = (stopT + (phase - 24) / 52) % 1;
-    }
+    const run = busAt(curState.dayProgress);
+    bus.visible = run.visible;
+    busIdle = run.idle && run.visible;
+    const u = (stopT + run.circuit) % 1;
     if (busIdle && !busWasIdle && onBusBrake) onBusBrake();
     busWasIdle = busIdle;
 
@@ -723,7 +724,7 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
     bus.position.set(busPos.x, ground(busPos.x, busPos.z) + (busIdle ? 0.015 * Math.sin(time * 18) : 0), busPos.z);
     bus.rotation.y = Math.atan2(busTan.x, busTan.z);
     // Nao raises flask when riding past Cedar Ridge overlook!
-    busFlask.visible = Boolean(curState.npcs?.naoHasFlask && busPos.x > 20 && busPos.z > -15 && busPos.z < 3);
+    busFlask.visible = Boolean(naoAway && curState.npcs?.naoHasFlask && busPos.x > 20 && busPos.z > -15 && busPos.z < 3);
 
     // Emi visits the café on rainy days after at least one trade.
     const emiAtCafe = Boolean(curState.npcs?.emiTrades >= 1 && isRainy);
@@ -757,7 +758,7 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
       return puppyBasketPos;
     },
     getBusPosition() {
-      return busPos;
+      return bus.visible ? busPos : null;
     },
     getEmiPosition(isRainy, curState) {
       return curState.npcs?.emiTrades >= 1 && isRainy

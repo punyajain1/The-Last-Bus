@@ -607,8 +607,9 @@ export function residents(scene, camera, path, ground) {
   ]);
   const tangent = new T.Vector3();
   let passSide = 0;
-  function update(time, stage, progress, elapsed, greeting) {
-    fumi.draw(camera, time + 1.7, false, greeting || (stage === 'served' && elapsed < 1.2) || time % 15 < 0.65);
+  function update(time, stage, progress, elapsed, greeting, morning) {
+    fumi.root.visible = morning;
+    if (morning) fumi.draw(camera, time + 1.7, false, greeting || (stage === 'served' && elapsed < 1.2) || time % 15 < 0.65);
     nao.root.visible = stage !== 'away';
     if (!nao.root.visible) return;
     const p = route.getPointAt(progress, nao.root.position);

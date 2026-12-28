@@ -135,7 +135,32 @@ function lanternMap(red) {
   });
 }
 
-export function furnish(scene, box) {
+// Bake soft contact shadows into the existing floor pass. Canvas Y follows +Z.
+export function cafeFloorAO(width, depth, centerZ) {
+  const map = painted(512, 512, '#fff', c => {
+    c.translate(256,256);
+    c.scale(512/width,512/depth);
+    c.translate(0,-centerZ);
+    for (const [x,z,w,d] of [
+      [-2.1,4.41,.92,2.75], [-1.17,3.87,.45,.44], [-1.17,4.97,.45,.44],
+      [.4,8.94,.58,.52], [.4,9.79,1.23,.72], [1.69,9.78,.94,.69], [-.64,9.74,.4,.4],
+    ]) {
+      c.save();
+      c.translate(x,z);
+      c.scale(w,d);
+      const shade = c.createRadialGradient(0,0,.16,0,0,1);
+      shade.addColorStop(0,'rgba(0,0,0,.67)');
+      shade.addColorStop(1,'rgba(0,0,0,0)');
+      c.fillStyle = shade;
+      c.fillRect(-1,-1,2,2);
+      c.restore();
+    }
+  });
+  map.colorSpace = T.NoColorSpace;
+  return map;
+}
+
+export function furnish(scene, box, cafeFallback) {
   function panel(map, x, y, z, w, h, angle = 0, light = 0.35) {
     const m = new T.Mesh(
       new T.PlaneGeometry(w, h),
@@ -250,12 +275,9 @@ export function furnish(scene, box) {
   });
   lantern(3.21, 2.61, 7.56, 0.253, false);
   for (const x of [-3.28, 3.28]) lantern(x, 2.47, 0.62, 0.255, true);
-  // Gable truss, slatted sidelights and the bench out on the veranda.
+  // Front eave beam, slatted sidelights and the bench out on the veranda.
   box(0, 4.15, 0.83, 8.92, 0.22, 0.22, beam);
-  box(0, 4.92, 0.87, 0.23, 1.59, 0.26, beam);
   for (const side of [-1, 1]) {
-    box(2.21 * side, 4.91, 0.82, 4.94, 0.19, 0.26, beam).rotation.z = -side * 0.37;
-    box(1.87 * side, 4.58, 0.85, 0.17, 1.04, 0.2, beam);
     box(3.6 * side, 1.83, 1.45, 1.28, 2.26, 0.04, beam);
     const lightbox = painted(256, 512, '#f1aa57', (c) => {
       c.fillStyle = '#572c1f';
@@ -295,7 +317,7 @@ export function furnish(scene, box) {
   panel(board, 3, 0.81, -1.914, 0.84, 1.15, Math.PI, 0.75);
   for (const x of [2.57, 3.43]) box(x, 0.54, -1.72, 0.08, 1.06, 0.12, beam).rotation.x = -0.35;
   // Tea bar fascia and a woven indigo runner.
-  for (let j = 0; j < 23; j++) box(-1.67, 0.54, 2.79 + j * 0.147, 0.041, 0.74, 0.048, wood);
+  for (let j = 0; j < 23; j++) cafeFallback.add(box(-1.67, 0.54, 2.79 + j * 0.147, 0.041, 0.74, 0.048, wood));
   const run = painted(1024, 256, '#214655', (c) => {
     waves(c, 218, 1024, 5, 24, '#97b7ab');
     waves(c, 26, 1024, 4, 24, '#97b7ab');
@@ -322,7 +344,11 @@ export function furnish(scene, box) {
     for (const y of [-1.1, 1.1]) s.add(box(0, y, 0, 1.15, 0.05, 0.07, beam));
   }
   // A narrow shoji-side bench plus a woven mat below the window table.
-  box(1.79, 0.34, 9.77, 4.32, 0.43, 0.78, wood, true);
+  cafeFallback.add(box(1.79, 0.34, 9.77, 4.32, 0.43, 0.78, wood, true));
+  // Make all solid furniture visible even while the detailed models stream in.
+  for (const [x,z,size,color] of [[-1.17,3.87,.4,0x344b3a],[-1.17,4.97,.4,0x344b3a],[.4,8.94,.74,wood]]) {
+    cafeFallback.add(box(x,.80,z,size,.08,size,color,true),box(x,.44,z,.11,.64,.11,beam));
+  }
   const tatami = painted(512, 512, '#d5b777', (c) => {
     for (let y = 0; y < 512; y += 4) {
       c.fillStyle = y % 12 ? '#b29a61' : '#ac955e';
@@ -349,6 +375,6 @@ export function furnish(scene, box) {
     const pad = new T.Mesh(padGeo, new T.MeshStandardMaterial({ color: col, roughness: 1 }));
     pad.position.set(x, y, z);
     pad.rotation.y = x * 0.082;
-    scene.add(pad);
+    (z > 9 ? cafeFallback : scene).add(pad);
   }
 }

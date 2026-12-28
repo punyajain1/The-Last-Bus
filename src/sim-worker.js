@@ -2,6 +2,8 @@
 // and nearest village window spill calculations off the main thread.
 
 const SECTORS = [
+  { id: 'station', x: -2.5, z: -76, loadDist: 44, unloadDist: 54, lightDist: 24 },
+  { id: 'forest', x: -2.5, z: -94, loadDist: 46, unloadDist: 55, lightDist: 26 },
   { id: 'cafe', x: 0, z: 6, loadDist: 38, unloadDist: 46, lightDist: 28 },
   { id: 'garden', x: 9, z: 5.7, loadDist: 34, unloadDist: 42, lightDist: 22 },
   { id: 'turnaround', x: 2.5, z: -47, loadDist: 56, unloadDist: 66, lightDist: 30 },

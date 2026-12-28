@@ -1,3 +1,4 @@
+import {clockText,weatherAt,weatherNames} from './clock.js';
 import { FAVOR_POOL } from './state.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -21,12 +22,20 @@ function formatTime(seconds) {
 }
 
 export const STOPS = [
-  { id: 'cafe', name: 'Last Bus Café', note: 'Upstairs loft, coffee bar & back step', x: 0, z: 5.5, radius: 5.5 },
-  { id: 'garden', name: 'Kitchen garden', note: 'Daikon beds & outdoor stone sink', x: 9.0, z: 5.7, radius: 4.5 },
-  { id: 'busstop', name: 'Bus turnaround', note: 'Shelter, convex mirror & favor board', x: 3.1, z: -47, radius: 5.0 },
-  { id: 'bathhouse', name: 'Creek & bathhouse', note: 'Blue footbridge & Jun’s door', x: -13.5, z: -68.0, radius: 5.5 },
-  { id: 'greenhouse', name: 'Hillside greenhouse', note: 'Coffee cherries & Emi’s roaster trade', x: 24.0, z: -26.0, radius: 5.5 },
+  { id: 'cafe', name: 'Last Bus Café', note: 'Loft, kitchen, vinyl & radio', x: 0, z: 5.5, radius: 5.5 },
+  { id: 'garden', name: 'Kitchen garden', note: 'Daikon beds, sink & laundry', x: 9.0, z: 5.7, radius: 4.5 },
+  { id: 'busstop', name: 'Bus turnaround', note: 'Shelter, mirror, parcel & board', x: 3.1, z: -47, radius: 5.0 },
+  { id: 'terraces', name: 'Rice terraces', note: 'Paddies & honesty stall', x: 12.6, z: -47.2, radius: 5.5 },
+  { id: 'bathhouse', name: 'Creek & bathhouse', note: 'Blue bridge & fishing pier', x: -11.5, z: -66.5, radius: 5.5 },
+  { id: 'onsen', name: 'Outdoor onsen', note: 'Steaming cliffside bath terrace', x: -16.8, z: -76.5, radius: 4.8 },
+  { id: 'greenhouse', name: 'Hillside greenhouse', note: 'Coffee cherries & Emi', x: 24.0, z: -26.0, radius: 5.5 },
   { id: 'overlook', name: 'Cedar ridge overlook', note: 'View of the café & climbing road', x: 28.0, z: -4.0, radius: 4.6 },
+  { id: 'station', name: 'Old station', note: 'Vending machine & railway', x: -1.8, z: -76.5, radius: 4.8 },
+  { id: 'fork', name: 'Cedar fork', note: 'Walking trails & scooter parking', x: -2.5, z: -92, radius: 3.8 },
+  { id: 'shrine', name: 'Hidden shrine', note: 'West cedar path & charm', x: -16.5, z: -94.0, radius: 5.0 },
+  { id: 'waterfall', name: 'Valley waterfall', note: 'East cedar trail & mist bench', x: 13.5, z: -94.0, radius: 5.2 },
+  { id: 'lookout', name: 'Mountain lookout', note: 'Cedar deck above the old railway', x: -2.5, z: -104.5, radius: 3.2 },
+  { id: 'summit', name: 'Snowy summit', note: 'Rest above the valley', x: -2.5, z: -114.5, radius: 6.0 },
 ];
 
 const ITEM_NAMES = {
@@ -37,6 +46,19 @@ const ITEM_NAMES = {
   beans: 'Roasted beans',
   flask: 'Coffee flask',
   emptyBowl: 'Empty pickle bowl',
+  pancakes: 'Pancakes',
+  matcha: 'Matcha',
+  curry: 'Curry rice',
+  omurice: 'Omurice',
+  bamboo: 'Bamboo shoots',
+  watermelon: 'Watermelon',
+  icedCoffee: 'Iced coffee',
+  mushrooms: 'Mushrooms',
+  sweetPotato: 'Sweet potato',
+  ramen: 'Hot ramen',
+  fish: 'Creek trout',
+  canCoffee: 'Canned coffee',
+  vegCrate: 'Fresh veggies',
 };
 
 const SEASON_META = [
@@ -47,9 +69,11 @@ const SEASON_META = [
 ];
 
 const SKY_LABELS = {
+  auto: ['Follow the sky', 'From dawn to starlight'],
+  night: ['Night', 'Stars above the pass'],
   golden: ['Golden hour', 'Low amber ridge light'],
   day: ['Daylight', 'Clear valley sky'],
-  dusk: ['Blue hour', 'Lanterns & evening rain'],
+  dusk: ['Blue hour', 'Lanterns at twilight'],
 };
 
 const BINDINGS = [
@@ -60,12 +84,15 @@ const BINDINGS = [
   ['B / Space', 'Ring the scooter’s brass bell while riding'],
   ['P', 'Whistle for the Shiba to follow'],
   ['K', 'Take a valley photograph (hangs upstairs)'],
+  ['Shift + K', 'Expose film and collect prints at the bus shelter next morning'],
   ['M', 'Raise or lower the folded bus-route map'],
   ['Tab', 'Open your pocket notebook & favors'],
   ['N', 'Read or fold Fumi’s note'],
-  ['T', 'Cycle golden hour, daylight and blue hour'],
+  ['T', 'Preview light or follow the sky'],
   ['C', 'Advance immediately to the next season'],
   ['V', 'Mute or restore ambient sound and foley'],
+  ['R', 'Relax or return while seated · F to sip · E to stand'],
+  ['L', 'Feed a split log at the stove, or swap wall slot upstairs'],
   ['H', 'Hide or show the HUD'],
   ['?', 'Open this controls sheet'],
   ['Esc', 'Pause, save status, FOV, sensitivity & sound'],
@@ -93,6 +120,7 @@ export function createGuide({
   getState,
   onSelectSeason,
   onSelectLight,
+  onSelectWeather,
   onOpenChange,
   onPlay,
   onAcceptFavor,
@@ -151,12 +179,21 @@ export function createGuide({
   const fovVal = document.getElementById('fovVal');
   const volRange = document.getElementById('volRange');
   const volVal = document.getElementById('volVal');
+  const musicRange = document.getElementById('musicRange');
+  const musicVal = document.getElementById('musicVal');
+  const radioRange = document.getElementById('radioRange');
+  const radioVal = document.getElementById('radioVal');
+  const ambRange = document.getElementById('ambRange');
+  const ambVal = document.getElementById('ambVal');
+  const radioCaption = document.getElementById('radioCaption');
   const fpsSelect = document.getElementById('fpsSelect');
   const fpsVal = document.getElementById('fpsVal');
   const dprSelect = document.getElementById('dprSelect');
   const dprVal = document.getElementById('dprVal');
   const airCheck = document.getElementById('airCheck');
   const muteCheck = document.getElementById('muteCheck');
+  const motionCheck = document.getElementById('motionCheck');
+  const flashCheck = document.getElementById('flashCheck');
   const bobCheck = document.getElementById('bobCheck');
   const resetSaveBtn = document.getElementById('resetSaveBtn');
   const dayFade = document.getElementById('dayFade');
@@ -189,10 +226,10 @@ export function createGuide({
   scaleEl.appendChild(tape);
 
   // Build static folded bus-route map details.
-  const rimTrace = Array.from({ length: 120 }, (_, i) => `${rim(i - 95)},${i - 95}`).join(' ');
-  document.getElementById('mapCliff').setAttribute('points', `-42,-96 ${rimTrace} -42,20`);
-  const fogPts = Array.from({ length: 120 }, (_, i) => `${rim(i - 95) - 18},${i - 95}`).join(' ');
-  document.getElementById('mapFog').setAttribute('points', `-42,-96 ${fogPts} -42,20`);
+  const rimTrace = Array.from({ length: 147 }, (_, i) => `${rim(i - 122)},${i - 122}`).join(' ');
+  document.getElementById('mapCliff').setAttribute('points', `-42,-122 ${rimTrace} -42,20`);
+  const fogPts = Array.from({ length: 147 }, (_, i) => `${rim(i - 122) - 18},${i - 122}`).join(' ');
+  document.getElementById('mapFog').setAttribute('points', `-42,-122 ${fogPts} -42,20`);
   const loopD =
     loopSamples.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)} ${p.z.toFixed(1)}`).join(' ') + ' Z';
   document.getElementById('routeLoop').setAttribute('d', loopD);
@@ -210,8 +247,10 @@ export function createGuide({
   el('rect', { x: -19.1, y: -72.3, width: 5.2, height: 5.6, fill: '#6c5344', stroke: '#faf0cd', 'stroke-width': 0.45 }, pathsLayer);
   el('rect', { x: -10.3, y: -66.9, width: 1.6, height: 4.2, fill: '#3b7196', stroke: '#e8f4fa', 'stroke-width': 0.3 }, pathsLayer);
   el('rect', { x: 27.2, y: -6.6, width: 3.6, height: 5.2, fill: '#b78a5b', stroke: '#5c4028', 'stroke-width': 0.35 }, pathsLayer);
-  // Walking shortcut across the blue footbridge.
+  // Walking shortcut across the blue footbridge + old railway & forest trails.
   el('path', { d: 'M 0.5 -47 L -5 -59 L -9.5 -64.8 L -13.3 -69.2', fill: 'none', stroke: '#51695c', 'stroke-width': 0.75, 'stroke-dasharray': '1.2 1.0' }, pathsLayer);
+  el('path', { d: 'M -2.5 -72 L -2.5 -114.5 M -2.5 -92 L -16.5 -94 M -2.5 -92 L 13.5 -94', fill: 'none', stroke: '#6c5a4b', 'stroke-width': 0.9, 'stroke-dasharray': '1.5 0.9' }, pathsLayer);
+  el('rect', { x: 10.9, y: -55, width: 7.2, height: 10.4, fill: '#92a86b', 'fill-opacity': 0.65, stroke: '#5c6e46', 'stroke-width': 0.35 }, pathsLayer);
 
   const treesLayer = document.getElementById('trees');
   let seed = 313;
@@ -279,6 +318,12 @@ export function createGuide({
     yearSegments.push(seg);
   });
 
+  const weatherChoice = document.getElementById('weatherChoice');
+  const forecast = document.getElementById('forecast');
+  weatherChoice.onchange = () => {
+    onSelectWeather(weatherChoice.value);
+    sync();
+  };
   const skyButtons = new Map();
   for (const mode of skyModes) {
     const [label, desc] = SKY_LABELS[mode];
@@ -331,6 +376,7 @@ export function createGuide({
   function setPage(page) {
     activePage = sheets.has(page) ? page : 'map';
     for (const [id, sheet] of sheets) sheet.hidden = id !== activePage;
+    sheets.get(activePage).scrollTop = 0;
     for (const btn of navButtons) btn.setAttribute('aria-current', btn.dataset.page === activePage ? 'page' : 'false');
     sync();
   }
@@ -420,15 +466,25 @@ export function createGuide({
     fovVal.textContent = `${s.fov}°`;
     volRange.value = String(s.volume);
     volVal.textContent = `${Math.round(s.volume * 100)}%`;
+    musicRange.value = String(s.musicVolume ?? 0.45);
+    musicVal.textContent = `${Math.round((s.musicVolume ?? 0.45) * 100)}%`;
+    radioRange.value = String(s.radioVolume ?? 0.55);
+    radioVal.textContent = `${Math.round((s.radioVolume ?? 0.55) * 100)}%`;
+    ambRange.value = String(s.ambienceVolume ?? 0.85);
+    ambVal.textContent = `${Math.round((s.ambienceVolume ?? 0.85) * 100)}%`;
     fpsSelect.value = String(s.fpsCap || 60);
     fpsVal.textContent = String(s.fpsCap || 60);
     dprSelect.value = String(s.dprCap || 1.5);
     dprVal.textContent = `${s.dprCap || 1.5}×`;
     airCheck.checked = Boolean(s.macAirMode);
     muteCheck.checked = Boolean(s.muted);
+    motionCheck.checked = Boolean(s.reduceMotion);
+    flashCheck.checked = Boolean(s.flashes);
     bobCheck.checked = Boolean(s.headBob);
     const savedAt = game.lastSaved ? new Date(game.lastSaved).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just now';
-    saveStatus.textContent = `Saved · Day ${game.day} · ${savedAt}`;
+    saveStatus.textContent = getState().saveFailed
+      ? 'Save failed · Check browser storage and retry before leaving.'
+      : `Saved · Day ${game.day} · ${savedAt}`;
   }
   function openPause() {
     if (paper.open) paper.close();
@@ -453,14 +509,17 @@ export function createGuide({
   closePause.onclick = resumePauseBtn.onclick = closePauseDialog;
   pauseBtn.onclick = openPause;
   saveNowBtn.onclick = () => {
-    onSaveNow?.();
+    const ok=onSaveNow?.();
     onPlay?.('ui');
     syncSettingsUI();
-    announce('Progress saved');
+    if(ok)announce('Progress saved');
   };
   sensRange.oninput = () => { onSettingsChange?.({ sensitivity: Number(sensRange.value) }); syncSettingsUI(); };
   fovRange.oninput = () => { onSettingsChange?.({ fov: Number(fovRange.value) }); syncSettingsUI(); };
   volRange.oninput = () => { onSettingsChange?.({ volume: Number(volRange.value) }); syncSettingsUI(); };
+  musicRange.oninput = () => { onSettingsChange?.({ musicVolume: Number(musicRange.value) }); syncSettingsUI(); };
+  radioRange.oninput = () => { onSettingsChange?.({ radioVolume: Number(radioRange.value) }); syncSettingsUI(); };
+  ambRange.oninput = () => { onSettingsChange?.({ ambienceVolume: Number(ambRange.value) }); syncSettingsUI(); };
   fpsSelect.onchange = () => { onSettingsChange?.({ fpsCap: Number(fpsSelect.value) }); syncSettingsUI(); };
   dprSelect.onchange = () => { onSettingsChange?.({ dprCap: Number(dprSelect.value) }); syncSettingsUI(); };
   airCheck.onchange = () => {
@@ -469,6 +528,8 @@ export function createGuide({
     syncSettingsUI();
   };
   muteCheck.onchange = () => { onSettingsChange?.({ muted: muteCheck.checked }); syncSettingsUI(); };
+  motionCheck.onchange = () => onSettingsChange?.({reduceMotion:motionCheck.checked});
+  flashCheck.onchange = () => onSettingsChange?.({ flashes: flashCheck.checked });
   bobCheck.onchange = () => { onSettingsChange?.({ headBob: bobCheck.checked }); syncSettingsUI(); };
   resetSaveBtn.onclick = () => {
     if (!confirmReset) {
@@ -534,6 +595,7 @@ export function createGuide({
       scooterPin.setAttribute('transform', `translate(${game.scooter.x.toFixed(1)} ${game.scooter.z.toFixed(1)})`);
       scooterPin.setAttribute('visibility', 'visible');
     }
+    busPin.setAttribute('visibility',busPos ? 'visible' : 'hidden');
     if (busPos) {
       busPin.setAttribute('transform', `translate(${busPos.x.toFixed(1)} ${busPos.z.toFixed(1)})`);
     }
@@ -541,6 +603,21 @@ export function createGuide({
     // Notebook pantry, favors, regulars, and photos.
     const inv = game.inventory;
     const crateLabel = game.scooter.crateItem ? `Scooter crate: ${ITEM_NAMES[game.scooter.crateItem]}` : 'Scooter crate: Empty';
+    const cooked = [
+      ['Pancakes', inv.pancakes || 0],
+      ['Matcha', inv.matcha || 0],
+      ['Curry rice', inv.curry || 0],
+      ['Omurice', inv.omurice || 0],
+      ['Bamboo', inv.bamboo || 0],
+      ['Watermelon', inv.watermelon || 0],
+      ['Iced coffee', inv.icedCoffee || 0],
+      ['Mushrooms', inv.mushrooms || 0],
+      ['Sweet potato', inv.sweetPotato || 0],
+      ['Ramen', inv.ramen || 0],
+      ['Creek trout', inv.fish || 0],
+      ['Can coffee', inv.canCoffee || 0],
+      ['Fresh veggies', inv.vegCrate || 0],
+    ].filter(([, v]) => v > 0);
     pantryStrip.innerHTML = [
       ['Beans', inv.beans],
       ['Cherries', inv.cherries],
@@ -548,6 +625,7 @@ export function createGuide({
       ['Soup', inv.soup],
       ['Flask', inv.flask],
       ['Empty bowl', inv.emptyBowl],
+      ...cooked,
     ].map(([k, v]) => `<span class="chip"><b>${v}</b> ${k}</span>`).join('') + `<span class="chip subtle">${crateLabel}</span>`;
 
     favorNotes.innerHTML = '';
@@ -584,6 +662,12 @@ export function createGuide({
       seg.classList.toggle('current', i === seasonIndex);
       seg.classList.toggle('past', i < seasonIndex);
     });
+    const sky = weatherAt(game,seasonIndex);
+    weatherChoice.value = game.weatherMode;
+    const outlook = game.weatherMode === 'auto'
+      ? weatherNames[sky.next]+' at '+String(sky.nextHour).padStart(2,'0')+':00'
+      : 'Fixed weather';
+    forecast.textContent = clockText(game.dayProgress)+' · '+weatherNames[sky.kind]+' · '+outlook;
     seasonStatusEl.textContent = `Day ${game.day} · ${seasons[seasonIndex][0]} · ${formatTime(seasonDuration - seasonSeconds)} left · ${visitedSet.size}/${STOPS.length} stops · ${game.cafe.cupsServed} cups served`;
     for (const [mode, btn] of skyButtons) {
       btn.classList.toggle('active', mode === lightMode);
@@ -688,6 +772,16 @@ export function createGuide({
     sync,
     update,
     announce,
+    setRadioCaption(bulletin) {
+      if (!radioCaption) return;
+      if (!bulletin) {
+        radioCaption.hidden = true;
+        radioCaption.textContent = '';
+      } else {
+        radioCaption.hidden = false;
+        radioCaption.textContent = `${bulletin.topic} · ${bulletin.text}`;
+      }
+    },
     get isOpen() {
       return paper.open || board.open || pause.open || !dayFade.hidden;
     },

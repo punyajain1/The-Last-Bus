@@ -1,14 +1,20 @@
-import {loadModels,loadDeferredModels,placeModel} from './assets.js';
+import {advanceClock,clockText,weatherAt,skyAt,skyModes,SEASON_SECONDS} from './clock.js';
+import {loadModels,loadDeferredModels,placeModel,createFurnishings} from './assets.js';
 import {companion} from './cast.js';
-import {furnish} from './teahouse.js';
+import {cafeFloorAO,furnish} from './teahouse.js';
 import {cafe} from './cafe.js';
 import {makeTrail} from './trail.js';
-import {tileRoof,noren,weather,steam} from './evening.js';
+import {tileRoof,noren,weather,steam,valleyAir} from './evening.js';
 import {createGuide} from './guide.js';
 import {createAudio} from './audio.js';
 import {plantSeasons} from './seasons.js';
 import {createSceneryQueue,batchArchitecture,createStreamer} from './streaming.js';
-import {loadState,saveState,resetState,advanceDay} from './state.js';
+import {loadState,saveState,resetState,advanceDay,loadAlbum,insertPhotos,loadDiary,saveDiary} from './state.js';
+import {buildHome} from './home.js';
+import {buildResidents,naoAtWheel} from './residents.js';
+import {mountainRise,buildValleyExt,EXT_PLACES} from './valley-ext.js';
+import {EVENT_PLACES,buildSeasonsEvents} from './seasons-events.js';
+import {buildBulletins,fumiAtBar,naoOnDutyOrHome} from './radio.js';
 import {buildRoadLoop,distToRoadLoop,buildWorld,PLACES} from './world.js';
 import * as T from 'three';
 import {walker} from './walk.js';
@@ -47,7 +53,11 @@ function ground(x,z){
   return shelf(z)-wall*(31+2*Math.sin(z*.31)+1.25*Math.cos(x*.27+z*.48)*Math.max(0,1-outward/30))-talus*11+Math.max(0,outward-50)*.29;
 }
 function surface(points,col){let g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(points.flat(),3));g.computeVertexNormals();let m=new T.Mesh(g,new T.MeshBasicMaterial({color:col,side:T.DoubleSide}));scene.add(m);return m}
-for(let i=0;i<5;i++){let pts=[],z=-205+i*22,last;for(let x=-280;x<=280;x+=6){let h=29+19*Math.sin(x*.039+i)+10*Math.cos(x*.078+i*.6)+rand()*4+(4-i)*3;let p=[x,h,z];if(last)pts.push(last,p,[x,-5,z],last,[x,-5,z],[last[0],-5,z]);last=p}surface(pts,['#ebb997','#d99b89','#bd8581','#936f77','#6b626b'][i])}
+const northRanges=[];
+for(let i=0;i<5;i++){let pts=[],z=-235+i*21,last;for(let x=-280;x<=280;x+=6){let h=29+19*Math.sin(x*.039+i)+10*Math.cos(x*.078+i*.6)+rand()*4+(4-i)*3;let p=[x,h,z];if(last)pts.push(last,p,[x,-5,z],last,[x,-5,z],[last[0],-5,z]);last=p}
+  const mountains=surface(pts,['#ebb997','#d99b89','#bd8581','#936f77','#6b626b'][i]);
+  northRanges.push({material:mountains.material,base:mountains.material.color.clone()});
+}
 // Sample the rim explicitly so its rock face stays sharp around every bend.
 const turf=[], meadowSurfaces=[];
 const bands=[-145,-100,-75,-50,-35,-24,-15,-8,-6,-3,-1,0,2,6,12,18,22,26,30,34,38,44,52,65,80,150];
@@ -82,13 +92,18 @@ for(let z=-89;z<=21;z+=3){
 }
 const path=z=>z<-42?4*Math.sin(-(z+42)*.076):6*Math.sin(-z*Math.PI/42)**2;
 let road=[];for(let z=-90;z<2;z++){let corners=[[path(z)-2.5,z],[path(z)+2.5,z],[path(z+1)+2.5,z+1],[path(z+1)-2.5,z+1]].map(([x,z])=>[x,ground(x,z)+.035,z]);for(let i of [0,1,2,0,2,3])road.push(corners[i])}const lane=surface(road,'#c6ae88');lane.material=new T.MeshLambertMaterial({color:0xc6ae88,side:T.DoubleSide});
-function house(x,z,w,d,c){let y=ground(x,z);box(x,y+1.55,z,w,3.1,d,c,true);
+const shopShells=new T.Group();
+scene.add(shopShells);
+function house(x,z,w,d,c){
+  const first=scene.children.length;
+  const storefront=z===-52||z===-58;
+  let y=ground(x,z);box(x,y+1.55,z,w,3.1,d,c,true);
   const roofs=[];
   scenery.add(x,z,36,()=>{
     const detail=new T.Group();
     for(const roof of roofs)tileRoof(detail,roof,false);
     return detail;
-  });
+  },()=>!storefront||shopShells.visible);
   for(const face of [-1,1]){
     const end=z+face*d/2;
     surface([[x-w/2,y+3.09,end],[x+w/2,y+3.09,end],[x,y+3.85+w*.112,end]],c);
@@ -104,9 +119,12 @@ function house(x,z,w,d,c){let y=ground(x,z);box(x,y+1.55,z,w,3.1,d,c,true);
     const sideWindow=box(x+side*(w/2+.02),y+1.6,z,.07,1.25,2,0x964629);
     for(let j=-2;j<=2;j++)box(sideWindow.position.x,y+1.6,z+j*.5,.16,1.4,.055,bark);
     box(sideWindow.position.x,y+1.6,z,.16,.06,2,bark);
-}for(let k of [-.46,0,.46])box(x+w*k,y+1.55,z+d/2+.07,.14,3.1,.15,bark)}
+}for(let k of [-.46,0,.46])box(x+w*k,y+1.55,z+d/2+.07,.14,3.1,.15,bark);
+  if(storefront)shopShells.add(...scene.children.slice(first));
+}
 const houses=[[-8,-10,6,5,0xccac83],[12,-16,7,5,0xe2c9a1],[-9,-28,6,6,0xba926c],[8,-39,5,6,0xe6c59b],[-14,-42,7,5,0xbb926e]];
 for(const [x,z,w,d,c] of houses)house(x,z+villageOffset,w,d,c);
+batchArchitecture(shopShells,cube);
 // Open-front timber café with rear-east garden doorway.
 box(0,.04,6,9,.14,9,wood);
 box(0,2.2,10.5,9,4.4,.25,0xc1a17d,true);
@@ -117,8 +135,11 @@ for(let s of [-1,1]){box(s*3.6,2,1.6,1.6,4,.25,bark,true);box(s*2.8,2,1.6,.2,4,.
 box(0,4.1,6,9.5,.3,10,bark);box(0,3.6,1.6,9,.45,.35,wood);
 
 // Window bar with a working aisle for Fumi.
-box(-2.1,.51,4.41,.83,.86,3.45,bark,true);
-box(-2.1,.955,4.41,1.05,.1,3.57,wood);
+// Keep these outside the static batch so they can give way to the café GLB.
+const cafeFallback=new T.Group();
+scene.add(cafeFallback);
+cafeFallback.add(box(-2.1,.51,4.41,.83,.86,3.45,bark,true),
+  box(-2.1,.955,4.41,1.05,.1,3.57,wood));
 blocks.push([-3.19,4.53,.64,.63]);
 const tea=(key,x,y,z,size,axis='y',angle=0)=>{
   const pieces=new T.Group();
@@ -144,7 +165,12 @@ for(let i=0;i<branch.count;i++){
 cone.computeVertexNormals();
 const roadCurve=buildRoadLoop(ground);
 const loopPtsEarly=roadCurve.getSpacedPoints(120);
-const foliage=[],trunks=[];for(let i=0;i<950;i++){let x=(rand()-.5)*170,z=22-rand()*137;if((x<rim(z)&&x>rim(z)-35)||Math.abs(x)<19&&z>-58||Math.abs(x-path(z))<4||distToRoadLoop(loopPtsEarly,x,z)<4.2||(x>4&&x<15&&z>0&&z<11)||(x>19&&x<32&&z>-33&&z<-19)||(x>23&&x<34&&z>-10&&z<2)||(x>-22&&x<-4&&z>-75&&z<-60)||blocks.some(([bx,bz,w,d])=>Math.abs(x-bx)<w+1&&Math.abs(z-bz)<d+1)||Math.abs(x-rim(z)+39)<6)continue;let y=ground(x,z),h=3+rand()*7;trunks.push([x,y+h*.25,z,.24,h*.5,.24]);for(let j=0;j<3;j++)foliage.push([x,y+h*(.42+j*.19),z,h*(.22-j*.042),h*.52,h*(.22-j*.042),[0x293f42,0x38524b,0x59694d][j]])}
+const foliage=[],trunks=[];for(let i=0;i<950;i++){let x=(rand()-.5)*170,z=22-rand()*137;if((x<rim(z)&&x>rim(z)-35)||Math.abs(x)<19&&z>-58||Math.abs(x-path(z))<4||distToRoadLoop(loopPtsEarly,x,z)<4.2||(x>4&&x<15&&z>0&&z<11)||(x>19&&x<32&&z>-33&&z<-19)||(x>23&&x<34&&z>-10&&z<2)||(x>-22&&x<-4&&z>-75&&z<-60)||blocks.some(([bx,bz,w,d])=>Math.abs(x-bx)<w+1&&Math.abs(z-bz)<d+1)||Math.abs(x-rim(z)+39)<6)continue;let y=ground(x,z)+mountainRise(x,z),h=3+rand()*7;
+  // Keep the random sequence stable, but clear the extension paths and vistas.
+  if((z<-73&&z>-80&&x<-10&&x>-24)||
+    (z<-89&&z>-98&&x>-20&&x<17)||
+    (z<-70&&Math.abs(x+2.5)<3.9))continue;
+  trunks.push([x,y+h*.25,z,.24,h*.5,.24]);for(let j=0;j<3;j++)foliage.push([x,y+h*(.42+j*.19),z,h*(.22-j*.042),h*.52,h*(.22-j*.042),[0x293f42,0x38524b,0x59694d][j]])}
 function batch(g,rows,c){let m=new T.InstancedMesh(g,new T.MeshStandardMaterial({color:c,flatShading:true}),rows.length),o=new T.Object3D();rows.forEach(([x,y,z,w,h,d,color],i)=>{o.position.set(x,y,z);o.scale.set(w,h,d);o.updateMatrix();m.setMatrixAt(i,o.matrix);if(color)m.setColorAt(i,new T.Color(color))});m.computeBoundingSphere();m.frustumCulled=true;scene.add(m);return m}batch(new T.ConeGeometry(1,1,6),foliage,0xffffff).renderOrder=4;batch(cube,trunks,bark);
 for(let i=0;i<8;i++){let z=-45-i*6,x=path(z)-4.1,y=ground(x,z);box(x,y+3,z,.19,6,.19,bark);box(x,y+5.7,z,1.6,.18,.17,bark);if(i<7){let nz=z-6,nx=path(nz)-4.1;let line=new T.CatmullRomCurve3([new T.Vector3(x,y+5.8,z),new T.Vector3((x+nx)/2,y+5.35,z-3),new T.Vector3(nx,ground(nx,nz)+5.8,nz)]);mesh(new T.TubeGeometry(line,8,.027,3,false),0x493f39,0,0,0)}}
 // Shop lettering is painted onto physical signs and cloth.
@@ -159,8 +185,8 @@ const sway=noren(scene);
 // The shop fronts and stop share the same local coordinates as the houses.
 const villageStart=scene.children.length;
 const firstVillageBlock=blocks.length;
-lettering('春ノ木商店',-8,2.68,-7.42,4.5,.68,'#533f34','#f0d7a5');
-lettering('手打ちそば',12,2.65,-13.42,4.3,.72,'#564637','#f0d7a5');
+const storeSign=lettering('春ノ木商店',-8,2.81,-7.18,4.5,.58,'#533f34','#f0d7a5');
+const sobaSign=lettering('手打ちそば',12,2.81,-13.18,4.3,.58,'#564637','#f0d7a5');
 // Slatted shopfronts, indigo curtains and lanterns along the lane.
 for(const [hx,hz,w] of [[-8,-7.4,6],[12,-13.4,7],[-9,-24.9,6]]){
   for(let i=0;i<16;i++)box(hx-w*.43+i*w*.036,1.65,hz,.065,1.7,.14,bark);
@@ -238,10 +264,10 @@ const cliffCedars=batch(cone,boughs,0xffffff);
 cliffCedars.renderOrder=3;
 const snow=batch(cone,caps,0xffffff);
 
-const daylight={value:0},sunset={value:0},spring={value:0};
-const sky=new T.Mesh(new T.SphereGeometry(285,40,24),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{daylight,sunset,spring},vertexShader:'varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`uniform float daylight,sunset,spring;varying vec3 dir;void main(){vec3 n=normalize(dir);float t=smoothstep(-.02,.8,n.y);vec3 c=mix(vec3(.23,.36,.63),vec3(.016,.043,.134),t);float d=distance(n,normalize(vec3(-1.,.204,-.17)));c+=vec3(.12,.09,.045)*exp(-d*7.);c=mix(c,vec3(.83,.95,1.),1.-smoothstep(.079,.082,d));vec3 day=mix(vec3(.93,1.18,1.08),vec3(.018,.75,.89),smoothstep(0.,.66,n.y));
+const skyTime={value:0},lightning={value:0},overcast={value:0},starlight={value:0},daylight={value:0},sunset={value:0},spring={value:0};
+const sky=new T.Mesh(new T.SphereGeometry(285,40,24),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{daylight,sunset,spring,starlight,overcast,skyTime,lightning},vertexShader:'varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`uniform float daylight,sunset,spring,starlight,overcast,skyTime,lightning;varying vec3 dir;void main(){vec3 n=normalize(dir);float t=smoothstep(-.02,.8,n.y);vec3 c=mix(vec3(.23,.36,.63),vec3(.016,.043,.134),t);float d=distance(n,normalize(vec3(-1.,.204,-.17)));c+=vec3(.12,.09,.045)*exp(-d*7.);c=mix(c,vec3(.83,.95,1.),1.-smoothstep(.079,.082,d));vec3 day=mix(vec3(.93,1.18,1.08),vec3(.018,.75,.89),smoothstep(0.,.66,n.y));
 day=mix(day,mix(vec3(1.06,.82,.84),vec3(.29,.71,.99),smoothstep(0.,.6,n.y)),spring);
-float clouds=sin(n.x*21.)+.55*cos(n.y*36.+n.z*14.)+.33*cos(n.x*47.+n.y*26.);
+float clouds=sin(n.x*21.+skyTime*.024)+.55*cos(n.y*36.+n.z*14.)+.33*cos(n.x*47.+n.y*26.);
 day=mix(day,vec3(1.5,1.48,1.28),smoothstep(.72,1.34,clouds)*(1.-smoothstep(.26,.65,n.y)));
 // Low light in the west. A narrow core gives way to a broad amber haze.
 float ds=distance(n,normalize(vec3(-1.,.246,-.193)));
@@ -250,7 +276,25 @@ vec3 amber=mix(vec3(1.11,.31,.067),vec3(.14,.21,.27),smoothstep(.11,.66,n.y));
 amber+=vec3(.12,.056,.014)*streak*exp(-abs(n.y-.29)*5.);
 amber+=vec3(1.51,.93,.19)*exp(-ds*4.6)+vec3(3.,1.7,.4)*exp(-ds*16.);
 amber+=vec3(7.,5.3,2.2)*(1.-smoothstep(.032,.036,ds));
-gl_FragColor=vec4(mix(mix(c,day,daylight),amber,sunset),1.);}`}));
+vec3 skyColor=mix(mix(c,day,daylight),amber,sunset);
+if(starlight>0.){
+  vec2 p=n.xz/(1.+max(n.y,0.))*205.;
+  float seed=fract(sin(dot(floor(p),vec2(17.17,83.81)))*43758.54);
+  float sparkle=smoothstep(.968,1.,seed)*(1.-smoothstep(.03,.19,length(fract(p)-.5)));
+  vec3 nightSky=mix(vec3(.074,.115,.24),vec3(.005,.009,.045),t);
+  nightSky+=vec3(.26,.4,.65)*exp(-d*9.)+vec3(.85,.9,1.)*(1.-smoothstep(.034,.038,d));
+  skyColor=mix(skyColor,nightSky+sparkle*smoothstep(.02,.25,n.y),starlight);
+}
+vec3 lowCloud=mix(vec3(.32,.45,.57),vec3(.07,.115,.215),1.-daylight);
+skyColor=mix(skyColor,lowCloud*(.9+.08*clouds),overcast*.75);
+float phase=mod(skyTime+19.,83.);
+if(starlight>0.&&phase<1.35){
+  vec2 p=n.zy-vec2(-.62+phase*.41,.56-phase*.21);
+  float trail=exp(-abs(p.y+p.x*.512)*530.)*exp(-abs(p.x)*18.)*step(p.x,0.);
+  skyColor+=trail*starlight*sin(phase*2.327)*smoothstep(.52,.8,-n.x)*(1.-overcast);
+}
+skyColor+=lightning*exp(-distance(n,normalize(vec3(-1.,.14,.21)))*2.5);
+gl_FragColor=vec4(skyColor,1.);}`}));
 sky.renderOrder=20;
 scene.add(sky);
 
@@ -284,7 +328,7 @@ for(let k=0;k<110;k++){
   const z=-88+rand()*103,x=path(z)+(rand()>.5?1:-1)*(5+rand()*26);
   if(x<rim(z)+1||blocks.some(([bx,bz,w,d])=>Math.abs(x-bx)<w+2&&Math.abs(z-bz)<d+2)||z>-9&&Math.abs(x)<7)continue;
   const y=ground(x,z),h=3+rand()*3,shade=[0xac744b,0xaf8654,0x989457,0x85905b][k%4];
-  if(Math.abs(x-path(z))<9)continue;
+  if(Math.abs(x-path(z))<9 || (x<-12 && x>-20 && z<-69 && z>-80))continue;
   limbs.push([x,y+h*.45,z,.27,h*.9,.27]);
   for(let n=0;n<5;n++){let a=n*2.4;crowns.push([x+Math.cos(a),y+h+n*.14,z+Math.sin(a),1.65,1.25,1.52,shade]);}
 }
@@ -323,7 +367,8 @@ for(const c of [wood,bark]){
   Object.assign(mats.get(c),{map:grain,normalMap,roughnessMap,roughness:.94});
 }
 const floor=new T.Mesh(new T.PlaneGeometry(8.75,8.86),new T.MeshLambertMaterial({
-  color:0xf6be8e,map:models.color,normalMap:models.normal,normalScale:new T.Vector2(.31,.31)
+  color:0xf6be8e,map:models.color,aoMap:cafeFloorAO(8.75,8.86,6),
+  normalMap:models.normal,normalScale:new T.Vector2(.31,.31)
 }));
 floor.position.set(0,.118,6);
 floor.rotation.x=-Math.PI/2;
@@ -352,7 +397,6 @@ for(let i=0;i<14;i++)box(0,.027,1.42-i*.345,9,.09,.338,wood).material=deck;
 for(const side of [-1,1]){
   box(side*4.24,2,.02,.24,4,.24,bark,true);
 }
-surface([[-4.65,4,1.01],[4.65,4,1.01],[0,5.68,1.01]],0x70402d);
 lettering('喫茶　春ノ木',0,3.69,.99,3.3,.6,'#573a2c','#fce3bc').rotation.y=Math.PI;
 box(2.95,7.9,8.4,.68,2.2,.68,0x473738);
 box(2.95,9.05,8.4,.9,.16,.9,0x35302a);
@@ -405,8 +449,13 @@ box(signX,signY+1.47,-13,1.99,1.04,.15,wood);
 box(signX,signY+2.1,-13,2.3,.13,.52,bark);
 lettering('春ノ木村',signX,signY+1.68,-12.91,1.66,.46,'#e5cf93','#393221');
 lettering('Harunoki   →',signX,signY+1.22,-12.91,1.66,.4,'#e5cf93','#393221');
-furnish(scene,box);
-const audio=createAudio(gs.settings.volume,gs.settings.muted);
+furnish(scene,box,cafeFallback);
+const audio=createAudio(gs.settings.volume,gs.settings.muted,{
+  musicVolume:gs.settings.musicVolume,
+  radioVolume:gs.settings.radioVolume,
+  ambienceVolume:gs.settings.ambienceVolume,
+});
+audio.setRecord(gs.audio?.record||'off');
 world.setOnBusBrake(()=>audio.play('brake'));
 let guide;
 const muteBtn=document.getElementById('muteBtn');
@@ -422,25 +471,34 @@ muteBtn.onclick=()=>{
   syncMuteLabel();
   persist();
 };
+let saveFailed=false;
 function persist(){
   gs.player={x,y:playerFloor==='upstairs'?4.22:ground(x,z),z,yaw,pitch,floor:playerFloor,seated};
   gs.lightMode=lightMode;
   gs.seasonIndex=current;
   gs.seasonSeconds=seasonSeconds;
   gs.puppy={
-    following:dog.following,
+    following:relaxing?wasFollowing:dog.following,
     atScooter:dog.inBasket,
     x:dog.position.x,
     z:dog.position.z,
     upstairs:dog.upstairs,
   };
   gs.cafe.open=shop.open;
-  saveState(gs);
+  gs.cafe.customer=shop.isOrderActive?'nao':null;
+  gs.cafe.brewStep=Math.max(0,['waiting','cup','scooped','pouring','ready'].indexOf(shop.stage));
+  const ok=saveState(gs);
+  if(!ok&&!saveFailed)guide?.announce('Save failed · Check browser storage before leaving.',6);
+  saveFailed=!ok;
+  return ok;
 }
 const shop=cafe(scene,box,lettering,camera,path,ground,(event,detail)=>{
   if(event==='door'){
     audio.play('door');
-    guide?.announce(detail?'Café open · Nao is walking up the trail':'Café closed');
+    const opening = naoAtWheel(gs) ? 'Café open · Nao is on the bus route'
+      : gs.npcs.lastEveningCup===gs.day ? 'Café open · Nao has gone home'
+      : shop.stage==='away' ? 'Café open · Nao is walking up the trail' : 'Café open';
+    guide?.announce(detail?opening:'Café closed');
     persist();
   }else if(event==='arrived'){
     audio.play('chime');
@@ -464,8 +522,9 @@ const shop=cafe(scene,box,lettering,camera,path,ground,(event,detail)=>{
     gs.inventory.beans=Math.max(0,gs.inventory.beans-1);
     gs.cafe.cupsServed+=1;
     gs.npcs.naoServed+=1;
+    if(gs.dayProgress>=(18+40/60-6)/24)gs.npcs.lastEveningCup=gs.day;
     if(gs.cafe.cupsServed>=2)gs.rewards.personalMug=true;
-    const isRainy=!day&&current!==1;
+    const isRainy=skyWeather.rain>.15;
     if(isRainy&&gs.npcs.emiTrades>=1&&!gs.npcs.emiVisited){
       gs.npcs.emiVisited=true;
       guide?.announce('Emi watches quietly from the tea counter · “This tastes warm.”',4.5);
@@ -477,7 +536,13 @@ const shop=cafe(scene,box,lettering,camera,path,ground,(event,detail)=>{
   guide?.sync();
 });
 for(const c of [0x542f21,0x905336])Object.assign(mats.get(c),{map:grain,normalMap,roughnessMap,roughness:.83});
-const dog=companion(scene,models,ground,rim,blocks,gs.puppy);
+function restoreShop(){
+  shop.setBusBusy(naoOnDutyOrHome(gs));
+  shop.restore(gs.cafe);
+}
+restoreShop();
+const dog=companion(scene,models,playerGroundY,rim,blocks,gs.puppy);
+if(gs.puppy.atScooter)dog.setInBasket(true,world.getBasketWorldPos(),gs.scooter.yaw);
 document.querySelector("#callDog").onclick=()=>{
   audio.unlock();
   if(playerFloor==='upstairs')dog.setFloor(true);
@@ -497,8 +562,49 @@ batchArchitecture(shops,cube);
 streamer.registerGroup('village',shops);
 scene.add(shops);
 batchArchitecture(scene,cube);
+const home=buildHome({scene,box,ground,state:gs,streamer});
+const residentsExt=buildResidents({scene,box,ground,camera,houses,villageOffset,state:gs,streamer});
+const valleyExt=buildValleyExt({scene,box,lettering,ground,state:gs,streamer,cube});
+const updateFurnishings=createFurnishings(scene,blocks,ground,streamer,(id,group)=>{
+  if(id==='cafe') cafeFallback.visible=false;
+  if(id==='shrine') valleyExt.shrineFallback.visible=false;
+  if(id==='baths'){
+    group.add(lettering('露 天 風 呂',-15.48,2.36,-73.69,1.32,.28,'#4b2a20','#ffeab3'));
+  }
+  if(id==='storefronts'){
+    shopShells.visible=false;
+    storeSign.position.z=-48.98;
+    sobaSign.position.z=-55.16;
+    residentsExt.sobaWindow.visible=false;
+  }
+  if(id==='station') valleyExt.stationFallback.visible=false;
+  if(id==='lane'){
+    const sign=lettering('山　菜　そ　ば',7.174,1.765,-56.332,1.56,.241,'#20364a','#ffeabd');
+    sign.rotation.y=-.45;
+    group.add(sign);
+  }
+  needsRedraw=true;
+});
+const eventsExt=buildSeasonsEvents({scene,box,ground,state:gs});
+const album=loadAlbum();
+if(!album.length)album.push(...gs.photos);
+const diaryEntries=loadDiary();
+function unlockDecor(id){
+  if(!gs.home.decorOwned.includes(id)){
+    gs.home.decorOwned.push(id);
+    home.sync(gs);
+    persist();
+  }
+}
+function displayPhotos(){
+  const pool=album.length?album:(gs.photos||[]);
+  const slots=gs.wallSlots||[0,1,2,3];
+  return slots.map(idx=>pool[idx]||null);
+}
+world.updatePhotos(displayPhotos());
 const garden=plantSeasons(scene,scenery,ground,blocks,[...meadowSurfaces,lane,world.loopRoadMesh]);
 const precipitation=weather(scene,camera,ground);
+const atmosphere=valleyAir(scene,ridges,ground,houses.map(([x,z,w])=>[x,z+villageOffset,w]));
 for(const object of scene.children){
   if(!object.isMesh||object===sky)continue;
   object.receiveShadow=true;
@@ -522,19 +628,19 @@ const seasons=[
   ['Summer',0x488f41,0x4e9e4e,0xfff1ce,0x84cdc0]
 ];
 const timeButton=document.querySelector('#timeButton');
-const skyModes=['golden','day','dusk'];
-let lightMode=skyModes.includes(gs.lightMode)?gs.lightMode:'golden';
-let day,golden;
+let lightMode=skyModes.includes(gs.lightMode)?gs.lightMode:'auto';
+let skyWeather;
 function changeLight(){
   audio.unlock();
   lightMode=skyModes[(skyModes.indexOf(lightMode)+1)%skyModes.length];
   audio.play('ui');
-  paintSeason();
+  refreshSky();
+  needsRedraw=true;
   persist();
-  guide?.announce((golden?'Golden hour':day?'Daylight':'Blue hour')+' lighting');
+  guide?.announce(lightMode==='auto'?'Following the sky':skyAt(gs.dayProgress,lightMode).label+' preview');
 }
 timeButton.onclick=changeLight;
-const seasonDuration=12*60;
+const seasonDuration=SEASON_SECONDS;
 let current=Number.isInteger(gs.seasonIndex)&&seasons[gs.seasonIndex]?gs.seasonIndex:0;
 let seasonSeconds=gs.seasonSeconds||0;
 if(seasonSeconds<0||seasonSeconds>=seasonDuration)seasonSeconds=0;
@@ -552,7 +658,7 @@ function paintColors(){
   const leaves=blend(1,_c1),grass=_tint;
   grass.set(seasons[current][2]).lerp(_c2.set(next[2]),mix);
   for(const material of turf)material.color.copy(grass);
-  const roadColor=i=>i===1?0xc0cad7:i===2?0xe1af88:i===3?0xb8905c:day?0xce995e:0xc6ae88;
+  const roadColor=i=>i===1?0xc0cad7:i===2?0xe1af88:i===3?0xb8905c:0xce995e;
   _roadC1.set(roadColor(current)).lerp(_roadC2.set(roadColor((current+1)%4)),mix);
   lane.material.color.copy(_roadC1);
   world.setRoadColor(_roadC1.getHex());
@@ -560,41 +666,69 @@ function paintColors(){
     canopy.setColorAt(i,_c2.copy(leaves).multiplyScalar(.7+(i%9)*.06));
   }
   canopy.instanceColor.needsUpdate=true;
-  sun.color.set(seasons[current][3]).lerp(_c2.set(next[3]),mix);
-  if(golden)sun.color.set(0xffac5b);
-  else if(!day)sun.color.lerp(_blueSun,.86);
-  scene.fog.color.set(seasons[current][4]).lerp(_c2.set(next[4]),mix).lerp(golden?_fogGolden:day?_fogDay:_fogDusk,day?(current===2?.52:.76):.94);
+}
+
+// Sample the sky separately from heavier tree buffers and café dialogue.
+function refreshSky(){
+  const {label,daylight:d,warmth:w,night:n}=skyAt(gs.dayProgress,lightMode);
+  skyWeather=weatherAt(gs,current);
+  const {mist,rain,storm,snow}=skyWeather;
+  const cloud=rain+snow*.55+mist*.25;
+  overcast.value=cloud;
+  const title=clockText(gs.dayProgress)+' · '+label+(lightMode==='auto'?'':' preview')+'　·　T';
+  if(timeButton.textContent!==title)timeButton.textContent=title;
+  daylight.value=d;
+  sunset.value=w;
+  starlight.value=n;
+  const mix=T.MathUtils.smoothstep(seasonSeconds,seasonDuration-45,seasonDuration);
+  const next=seasons[(current+1)%4];
+  sun.color.set(seasons[current][3]).lerp(_c2.set(next[3]),mix).lerp(_blueSun,.86*(1-d)).lerp(_c1.set(0xffac5b),w);
+  scene.fog.color.set(seasons[current][4]).lerp(_c2.set(next[4]),mix)
+    .lerp(_fogDay,current===2?.52:.76).lerp(_fogDusk,1-d).lerp(_fogGolden,w).lerp(_c1.set(0x18294b),n);
+  scene.fog.density=.006+.005*d+.015*mist+.005*cloud+.004*storm;
+  scene.fog.color.lerp(_c1.set(0x7891a5),cloud*.38*d);
+  for(const {material,base} of northRanges){
+    material.color.copy(base).lerp(_c1.set(0x2d4e77),.58*(1-d)).multiplyScalar(1-.73*n);
+  }
+  for(const [i,r] of ridges.entries()){
+    const tint=current===2?[0xa49ab8,0x7b799e,0x585e81,0x344663][i]:
+      current===3?[0x78a8ac,0x4c8e91,0x256665,0x143f42][i]:null;
+    r.material.color.copy(r.blue);
+    if(tint)r.material.color.lerp(_c1.set(tint),d);
+    r.material.color.lerp(r.amber,w).multiplyScalar(1-.64*n);
+  }
+  fill.color.set(0xa2ccfe).lerp(_c1.set(current===2?0xffe1ed:current===3?0xb5edd6:0xa2ccfe),d).lerp(_c1.set(0xffdfbf),w);
+  fill.groundColor.set(0x8b7897).lerp(_c1.set(0x967366),w);
+  if(Math.abs(sun.position.y-(14-7.6*w))>.03){
+    sun.position.y=14-7.6*w;
+    sun.position.z=sun.target.position.z-12+7*w;
+    renderer.shadowMap.needsUpdate=true;
+  }
+  fill.intensity=.91+1.14*d-.92*w-.32*n;
+  sun.intensity=(.86+2.44*d+1.35*w-.42*n)*(1-.68*cloud);
+  const lampsOn=1-.9*d+.53*w+.15*cloud;
+  mats.get(0x964629).emissiveIntensity=lampsOn;
+  mats.get(0xd86b41).emissiveIntensity=lampsOn;
+  porchLight.intensity=4+6*lampsOn;
+  garden.setSeason(current,d,w);
 }
 function paintSeason(){
-  day=lightMode!=='dusk';
-  golden=lightMode==='golden';
-  timeButton.textContent=(golden?'Golden hour':day?'Daylight':'Blue hour')+'　·　T';
-  sunset.value=Number(golden);
+  refreshSky();
   spring.value=Number(current===2);
-  for(const [i,r] of ridges.entries()){
-    if(!golden&&day&&current===2)r.material.color.set([0xa49ab8,0x7b799e,0x585e81,0x344663][i]);
-    else if(!golden&&day&&current===3)r.material.color.set([0x78a8ac,0x4c8e91,0x256665,0x143f42][i]);
-    else r.material.color.copy(golden?r.amber:r.blue);
-  }
-  fill.color.set(golden?0xffdfbf:!day?0xa2ccfe:current===2?0xffe1ed:current===3?0xb5edd6:0xa2ccfe);
-  fill.groundColor.set(golden?0x967366:0x8b7897);
-  sun.position.y=golden?6.4:14;
-  sun.position.z=sun.target.position.z-(golden?5:12);
-  daylight.value=Number(day);
   trail.season(current,Boolean(gs.settings.macAirMode));
   shop.setSeason(current);
-  garden.setSeason(current,day,golden);
   cliffCedars.material.color.set([0xffffff,0xdcedff,0xcaffe8,0x97ff94][current]);
   snow.visible=current===1;
-  scene.fog.density=day?.011:current===1?.008:.005;
-  fill.intensity=golden?1.13:day?2.05:.91;
-  sun.intensity=golden?4.65:day?3.3:.86;
   paintColors();
+  home.sync(gs);
+  valleyExt.setSeason(current);
+  eventsExt.setSeason(current);
   renderer.shadowMap.needsUpdate=true;
   needsRedraw=true;
   guide?.sync();
 }
 function setSeason(index,notify=true){
+  if(notify&&index===current+1)gs.seasonChanges+=1;
   current=((index%4)+4)%4;
   seasonSeconds=0;
   saveClock();
@@ -608,13 +742,35 @@ function advanceSeason(){
   audio.unlock();
   setSeason(current+1,true);
 }
+function newMorning(slept){
+  const notes=advanceDay(gs,()=>{
+    current=(current+1)%4;
+    seasonSeconds=0;
+    return seasons[current][0];
+  },slept);
+  if(slept){
+    gs.seasonIndex=current;
+    restoreShop();
+    lightMode='auto';
+    paintSeason();
+  }
+  world.updateBeds(gs.beds);
+  world.updateCherries(gs.greenhouseCherries);
+  world.updateBoard(gs.boardIds);
+  refreshSky();
+  saveClock();
+  guide.sync();
+  if(slept)guide.showDayTransition(gs.day,notes);
+}
 function tickCalendar(dt){
+  const nextDay=advanceClock(gs,dt);
   const previous=seasonSeconds;
   seasonSeconds+=dt;
-  if(seasonSeconds>=seasonDuration){
-    setSeason(current+Math.floor(seasonSeconds/seasonDuration),true);
-    return;
+  if(seasonSeconds>=seasonDuration-1e-8){
+    setSeason(current+1,true);
   }
+  if(nextDay)newMorning(false);
+  else if(Math.floor(previous*8)!==Math.floor(seasonSeconds*8))refreshSky();
   if(seasonSeconds>seasonDuration-45&&Math.floor(previous*4)!==Math.floor(seasonSeconds*4))paintColors();
   if(seasonSeconds-savedAt>=5)saveClock();
 }
@@ -669,6 +825,7 @@ function assignLamps(lite) {
 const draw=lighting(renderer,scene,camera,sun,Boolean(gs.settings.macAirMode));
 const move=await walker(blocks,playerFloor==='upstairs'?1.05:x,playerFloor==='upstairs'?6.74:z);
 let locationSince=0,zone=playerFloor==='upstairs'?'Upstairs Loft':'Last Bus Café';
+place.textContent=zone;
 const mapHouses=houses.map(([hx,hz,w,d])=>[hx,hz+villageOffset,w,d]);
 
 const introEl=document.getElementById('intro');
@@ -703,6 +860,7 @@ function finishIntro(){
   persist();
 }
 function doReset(){
+  if(seated)leaveSeat();
   gs=resetState();
   lightMode=gs.lightMode;
   current=gs.seasonIndex;
@@ -713,14 +871,19 @@ function doReset(){
   seated=false;riding=false;scooterSpeed=0;scooterSteer=0;
   document.body.classList.remove('resting');
   move.teleport(1.05,6.74);
-  shop.setOpen(false);
+  restoreShop();
   dog.setInBasket(false);
   dog.setFloor(true);
   world.updateBeds(gs.beds);
   world.updateCherries(gs.greenhouseCherries);
   world.updateBoard(gs.boardIds);
-  world.updatePhotos(gs.photos);
+  world.updatePhotos(displayPhotos());
   world.updateScooter(gs.scooter,0,0);
+  home.sync(gs);
+  valleyExt.setSeason(gs.seasonIndex);
+  eventsExt.setSeason(gs.seasonIndex);
+  audio.setRecord('off');
+  guide.setRadioCaption(null);
   applyDpr();
   camera.fov=gs.settings.fov;camera.updateProjectionMatrix();
   document.body.classList.toggle('macAir',Boolean(gs.settings.macAirMode));
@@ -740,12 +903,19 @@ guide=createGuide({
   seasons,seasonNames,seasonDuration,skyModes,rim,houses:mapHouses,loopSamples:world.loopSamples,
   getState:()=>({
     x,z,yaw,zone,seasonIndex:current,seasonSeconds,lightMode,
-    shopOpen:shop.open,shopStage:shop.stage,game:gs,busPos:world.getBusPosition()
+    shopOpen:shop.open,shopStage:shop.stage,game:gs,saveFailed,busPos:world.getBusPosition()
   }),
   onSelectSeason:i=>setSeason(i,false),
+  onSelectWeather:mode=>{
+    gs.weatherMode=mode;
+    refreshSky();
+    needsRedraw=true;
+    persist();
+  },
   onSelectLight:mode=>{
     lightMode=mode;
-    paintSeason();
+    refreshSky();
+    needsRedraw=true;
     persist();
   },
   onOpenChange:()=>{keys.clear();last=performance.now();needsRedraw=true;},
@@ -759,7 +929,7 @@ guide=createGuide({
       persist();
     }
   },
-  onSaveNow:()=>{persist();},
+  onSaveNow:persist,
   onSettingsChange:patch=>{
     Object.assign(gs.settings,patch);
     if(patch.macAirMode!==undefined){
@@ -773,13 +943,15 @@ guide=createGuide({
     if(patch.fov!==undefined){camera.fov=gs.settings.fov;camera.updateProjectionMatrix();needsRedraw=true;}
     if(patch.dprCap!==undefined){applyDpr();renderer.setSize(innerWidth,innerHeight);needsRedraw=true;}
     if(patch.volume!==undefined)audio.setVolume(gs.settings.volume);
+    if(patch.musicVolume!==undefined)audio.setMix({music:gs.settings.musicVolume});
+    if(patch.radioVolume!==undefined)audio.setMix({radio:gs.settings.radioVolume});
+    if(patch.ambienceVolume!==undefined)audio.setMix({ambience:gs.settings.ambienceVolume});
     if(patch.muted!==undefined){audio.setMuted(gs.settings.muted);syncMuteLabel();}
     persist();
   },
   onResetSave:doReset,
   onWake:()=>{
-    lightMode='golden';
-    paintSeason();
+    refreshSky();
     guide.announce(`Day ${gs.day} · Morning over Harunoki`);
     persist();
   }
@@ -788,35 +960,152 @@ paintSeason();
 last=performance.now();
 
 const note=document.getElementById('note');
+const diaryDlg=document.getElementById('diary');
+const diaryStatus=document.getElementById('diaryStatus');
+const diaryMeta=document.getElementById('diaryMeta');
+const diaryText=document.getElementById('diaryText');
+const diaryEntriesEl=document.getElementById('diaryEntries');
+const wallPicker=document.getElementById('wallPicker');
+const filmStatus=document.getElementById('filmStatus');
+const keyLetterDlg=document.getElementById('keyLetter');
 const service=document.getElementById('service');
 const stairsBtn=document.getElementById('stairsBtn');
 stairsBtn.onclick=()=>{audio.unlock();if(playerFloor==='upstairs')goFloor('downstairs');};
 const nearby=()=>playerFloor==='downstairs'&&!riding&&Math.abs(x)<4.7&&z>-1.8&&z<10.5;
 const atCounter=()=>playerFloor==='downstairs'&&!riding&&x>-.2&&x<3.2&&z>3.3&&z<8.4&&Math.cos(yaw+Math.PI/2)>.2;
 const atTeaBar=()=>playerFloor==='downstairs'&&!riding&&Math.hypot(x+3.12,z-4.54)<3.36&&Math.cos(yaw-Math.atan2(x+3.12,z-4.54))>.8;
-const paused=()=>document.hidden||introOpen||guide.isOpen||note.open;
+const paused=()=>document.hidden||introOpen||guide.isOpen||note.open||diaryDlg.open||keyLetterDlg.open;
 
-function takePhoto(){
-  if(paused())return;
+function renderDiary(){
+  const pool=album.length?album:(gs.photos||[]);
+  const curW=weatherAt(gs,current);
+  diaryMeta.textContent=`Day ${gs.day} · ${seasons[current][0]} · ${curW.kind} · ${clockText(gs.dayProgress)}`;
+  filmStatus.textContent=gs.worldExt.filmShots?`${gs.worldExt.filmShots} film shot(s) awaiting morning bus`:'Film camera ready';
+  diaryEntriesEl.innerHTML=diaryEntries.length
+    ? diaryEntries.slice(0,6).map(e=>`<div class="diaryEntry"><small>Day ${e.day} · ${e.season} · ${e.weather}</small>${e.text.replace(/[<>]/g,'')}</div>`).join('')
+    : '<p class="emptyNote">No handwritten entries yet.</p>';
+  wallPicker.innerHTML='';
+  for(let s=0;s<4;s++){
+    const wrap=document.createElement('div');
+    wrap.className='wallSlot';
+    const sel=document.createElement('select');
+    sel.setAttribute('aria-label','Photo for frame '+(s+1));
+    const thumb=document.createElement('img');
+    thumb.alt='';
+    function preview(){
+      thumb.hidden=!pool[sel.value];
+      if(!thumb.hidden)thumb.src=pool[sel.value].dataUrl;
+    }
+    const none=document.createElement('option');none.value='-1';none.textContent='Empty';sel.appendChild(none);
+    pool.forEach((ph,i)=>{
+      const opt=document.createElement('option');opt.value=String(i);opt.textContent=`#${i+1} D${ph.day}`;sel.appendChild(opt);
+    });
+    sel.value=String((gs.wallSlots||[0,1,2,3])[s]??-1);
+    preview();
+    sel.onchange=()=>{
+      preview();
+      gs.wallPinned[s]=true;
+      if(!gs.wallSlots)gs.wallSlots=[0,1,2,3];
+      gs.wallSlots[s]=Number(sel.value);
+      world.updatePhotos(displayPhotos());
+      diaryStatus.textContent=persist()?'Wall updated':'Could not save wall. Check browser storage.';
+    };
+    wrap.innerHTML=`<strong>Frame ${s+1}</strong>`;
+    wrap.append(thumb,sel);
+    wallPicker.appendChild(wrap);
+  }
+}
+function openDiary(){
+  if(guide.isOpen||introOpen)return;
+  document.exitPointerLock?.();keys.clear();audio.play('paper');
+  renderDiary();
+  diaryStatus.textContent='';
+  if(!diaryDlg.open)diaryDlg.showModal();
+}
+function openKeyLetter(){
+  if(guide.isOpen||introOpen)return;
+  document.exitPointerLock?.();keys.clear();audio.play('paper');
+  if(!keyLetterDlg.open)keyLetterDlg.showModal();
+}
+document.getElementById('closeDiary').onclick=()=>{audio.play('paper');diaryDlg.close();last=performance.now();};
+document.getElementById('closeKeyLetter').onclick=()=>{audio.play('paper');keyLetterDlg.close();last=performance.now();guide.announce('The keys are yours — stay as many years as you like.');};
+document.getElementById('saveDiaryBtn').onclick=()=>{
+  const txt=diaryText.value.trim();
+  if(!txt)return;
+  diaryEntries.unshift({day:gs.day,season:seasons[current][0],weather:weatherAt(gs,current).kind,text:txt});
+  if(!saveDiary(diaryEntries)){
+    diaryEntries.shift();
+    diaryStatus.textContent='Could not save this page. Your draft is still here. Check browser storage.';
+    return;
+  }
+  diaryEntries.length=Math.min(diaryEntries.length,60);
+  diaryStatus.textContent='Diary page saved';
+  diaryText.value='';
+  audio.play('paper');
+  renderDiary();
+  guide.announce('Saved a page in your Harunoki diary');
+};
+document.getElementById('filmBtn').onclick=()=>takePhoto(true);
+
+function collectFilm(){
+  const roll=gs.worldExt.filmRoll;
+  const prints=roll.filter(p=>p.day<gs.day);
+  if(!prints.length)return true; // Older saves only recorded a count.
+  if(!insertPhotos(gs,album,prints.reverse())){
+    guide.announce('Album storage is full. Your prints are safe at the shelter.');
+    return false;
+  }
+  gs.worldExt.filmRoll=roll.filter(p=>p.day>=gs.day);
+  world.updatePhotos(displayPhotos());
+  return true;
+}
+function photoNotice(text){
+  if(diaryDlg.open)diaryStatus.textContent=text;
+  else guide.announce(text);
+}
+function takePhoto(film=false){
+  if(paused()&&!(film&&diaryDlg.open))return;
+  if(film&&gs.worldExt.filmRoll.length>=6){
+    photoNotice('Six frames exposed · Collect your prints at the bus shelter next morning.');
+    return;
+  }
   audio.unlock();
   audio.play('shutter');
-  flashEl.hidden=false;
+  flashEl.hidden=!gs.settings.flashes;
   flashEl.classList.remove('fade');
   requestAnimationFrame(()=>flashEl.classList.add('fade'));
   setTimeout(()=>{flashEl.hidden=true;flashEl.classList.remove('fade');},480);
-  draw(current===1||day,day,golden);
-  let dataUrl='';
-  try{dataUrl=renderer.domElement.toDataURL('image/jpeg',0.68);}catch{dataUrl='';}
-  if(!dataUrl)return;
+  draw(skyWeather.rain<.1,daylight.value,sunset.value);
+  // Cap saved size independently of monitor DPI. Only store six film negatives.
+  const canvas=document.createElement('canvas'),source=renderer.domElement;
+  const scale=Math.min(1,(film?720:960)/Math.max(source.width,source.height));
+  canvas.width=Math.max(1,Math.round(source.width*scale));
+  canvas.height=Math.max(1,Math.round(source.height*scale));
+  canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
   const caption=zone==='Cedar ridge'?'View from Cedar Ridge':zone;
-  gs.photos.unshift({id:Date.now(),day:gs.day,caption,dataUrl});
-  if(gs.photos.length>4)gs.photos.length=4;
-  world.updatePhotos(gs.photos);
+  const shot={id:Date.now(),day:gs.day,caption,dataUrl:canvas.toDataURL('image/jpeg',.68)};
+  if(film){
+    gs.worldExt.filmShots+=1;
+    gs.worldExt.filmRoll.push(shot);
+    if(!persist()){
+      gs.worldExt.filmShots-=1;
+      gs.worldExt.filmRoll.pop();
+      photoNotice('Could not save this exposure. Check browser storage.');
+      return;
+    }
+    if(diaryDlg.open)renderDiary();
+    photoNotice('Film exposed · Pick up your print tomorrow at the bus shelter.');
+    return;
+  }
+  if(!insertPhotos(gs,album,[shot])){
+    photoNotice('Could not save a new print. Check browser storage. Your album is unchanged.');
+    return;
+  }
+  world.updatePhotos(displayPhotos());
   guide.sync();
-  persist();
-  guide.announce('Photograph saved · Hanging on your upstairs wall');
+  photoNotice(persist()?'Photograph saved · Choose a frame at the upstairs desk':'Print saved to album. Check storage to save progress.');
 }
-photoBtn.onclick=takePhoto;
+photoBtn.onclick=()=>takePhoto();
 
 function toggleNote(){
   audio.unlock();
@@ -881,29 +1170,29 @@ function getInteractable(){
     };
   }
   if(seated){
-    if(sip)return null;
     return {
-      prompt:'E  ·  Stand up       F  ·  Sip coffee',
+      prompt:'E  ·  Stand up     R  ·  Relax     F  ·  Sip',
       action:rest
     };
   }
 
   // Upstairs loft interactions.
   if(playerFloor==='upstairs'){
+    if(Math.hypot(x,z-5.65)<1.55)return {
+      prompt:'E  ·  Watch the mountain road',
+      action:()=>rest('loft')
+    };
+    const homeUp=home.getInteractable({x,z,floor:'upstairs',curState:gs,announce:guide.announce,play:audio.play,persist,syncGuide:guide.sync});
+    if(homeUp)return homeUp;
+    const evUp=eventsExt.getInteractable({x,z,floor:'upstairs',curState:gs,announce:guide.announce,play:audio.play,persist,syncGuide:guide.sync,unlockDecor,openDiary,openKeyLetter});
+    if(evUp && !cafeFallback.visible)return {...evUp,
+      prompt:'E  ·  Diary & photos     L  ·  Sit at the writing desk',altWall:()=>rest('desk')};
+    if(evUp)return evUp;
     if(Math.hypot(x-PLACES.futon.x,z-PLACES.futon.z)<2.3)return {
       prompt:'E  ·  Sleep until morning',
       action:()=>{
         audio.play('sleep');
-        const notes=advanceDay(gs,()=>{
-          current=(current+1)%4;seasonSeconds=0;return seasons[current][0];
-        });
-        shop.setOpen(false);
-        world.updateBeds(gs.beds);
-        world.updateCherries(gs.greenhouseCherries);
-        world.updateBoard(gs.boardIds);
-        paintSeason();
-        persist();
-        guide.showDayTransition(gs.day,notes);
+        newMorning(true);
       }
     };
     if(Math.hypot(x-PLACES.stairsDown.x,z-PLACES.stairsDown.z)<2.8||(x>2.1&&z<6.9))return {
@@ -918,7 +1207,7 @@ function getInteractable(){
   }
 
   // Downstairs stairs up.
-  if(Math.hypot(x-PLACES.stairsUp.x,z-PLACES.stairsUp.z)<1.9)return {
+  if(Math.hypot(x-PLACES.stairsUp.x,z-PLACES.stairsUp.z)<1.15)return {
     prompt:'E  ·  Go upstairs to the loft',
     action:()=>goFloor('upstairs')
   };
@@ -951,12 +1240,6 @@ function getInteractable(){
     };
   }
 
-  // Fumi's note tucked under the till.
-  if(Math.hypot(x-PLACES.till.x,z-PLACES.till.z)<1.9&&!shop.isOrderActive)return {
-    prompt:'E  ·  Read Fumi’s note under the till',
-    action:toggleNote
-  };
-
   // Coffee counter brewing ritual.
   if(atCounter()&&shop.isOrderActive){
     return {
@@ -973,6 +1256,26 @@ function getInteractable(){
     };
   }
 
+  // Home kitchen stations, vinyl, radio, laundry, seasonal events, residents & valley extensions.
+  const homeDown=home.getInteractable({
+    x,z,floor:'downstairs',curState:gs,announce:guide.announce,play:audio.play,persist,syncGuide:guide.sync,
+    onRecord:id=>audio.setRecord(id),
+    onRadio:b=>{audio.playRadioTune();guide.setRadioCaption(b);},
+  });
+  if(homeDown)return homeDown;
+  const evDown=eventsExt.getInteractable({x,z,floor:'downstairs',curState:gs,announce:guide.announce,play:audio.play,persist,syncGuide:guide.sync,unlockDecor,openDiary,openKeyLetter});
+  if(evDown)return evDown;
+  const resDown=residentsExt.getInteractable({x,z,floor:'downstairs',curState:gs,announce:guide.announce,play:audio.play,persist,syncGuide:guide.sync,unlockDecor,collectFilm,rest});
+  if(resDown)return resDown;
+  const extDown=valleyExt.getInteractable({x,z,floor:'downstairs',curState:gs,announce:guide.announce,play:audio.play,persist,syncGuide:guide.sync,unlockDecor,rest});
+  if(extDown)return extDown;
+
+  // Fumi's note tucked under the till.
+  if(Math.hypot(x-PLACES.till.x,z-PLACES.till.z)<1.9&&!shop.isOrderActive)return {
+    prompt:'E  ·  Read Fumi’s note under the till',
+    action:toggleNote
+  };
+
   // Brew a flask for Nao's ridge run when accepted & standing at counter without active customer.
   if(atCounter()&&gs.acceptedFavors.includes('nao-flask')&&gs.inventory.flask<1&&!shop.isOrderActive){
     return {
@@ -988,12 +1291,12 @@ function getInteractable(){
   }
 
   // Fumi tea bar.
-  if(atTeaBar())return {prompt:shop.message(false,true),action:()=>shop.talk()};
+  if(fumiAtBar(gs)&&atTeaBar())return {prompt:shop.message(false,true),action:()=>shop.talk()};
 
   // Stove: cook daikon soup.
   if(Math.hypot(x-PLACES.stovePot.x,z-PLACES.stovePot.z)<2.3){
     if(gs.inventory.daikon+gs.inventory.washedDaikon>0)return {
-      prompt:'E  ·  Simmer daikon soup',
+      prompt:'E  ·  Simmer daikon soup     L  ·  Add firewood',
       action:()=>{
         if(gs.inventory.washedDaikon>0)gs.inventory.washedDaikon-=1;
         else gs.inventory.daikon-=1;
@@ -1004,8 +1307,8 @@ function getInteractable(){
       }
     };
     return {
-      prompt:'Daikon soup pot · Harvest a daikon in the back garden',
-      action:()=>{audio.play('ui');guide.announce('Go through the east back step to the kitchen garden');}
+      prompt:'E  ·  Feed the stove     Bring daikon for soup',
+      action:feedStove
     };
   }
 
@@ -1023,7 +1326,7 @@ function getInteractable(){
         guide.sync();persist();
       }
     };
-    if(!day&&current!==1)return {
+    if(skyWeather.rain>.15)return {
       prompt:'E  ·  Lift the sticky back step',
       action:()=>{audio.play('creak');guide.announce('The back step sticks in the rain — you lift it a little.');}
     };
@@ -1087,14 +1390,10 @@ function getInteractable(){
     action:()=>{audio.play('paper');guide.announce('First bus 07:10 · Last bus 18:40 · Nao drives the morning loop');}
   };
 
-  // Creek bench reward.
-  if(gs.rewards.creekBench&&Math.hypot(x-PLACES.creekBench.x,z-PLACES.creekBench.z)<2.3)return {
-    prompt:'E  ·  Rest by the creek',
-    action:()=>{
-      audio.play('chime');
-      dog.sitBeside(PLACES.creekBench.x+1.1,PLACES.creekBench.z,ground(PLACES.creekBench.x,PLACES.creekBench.z)+0.06);
-      guide.announce('The creek murmurs beside the blue footbridge. Your puppy settles beside you.',4.2);
-    }
+  // Jun's bench replaces the grassy bank. Both are quiet places to rest.
+  if(Math.hypot(x-PLACES.creekBench.x,z-PLACES.creekBench.z)<2.3)return {
+    prompt:gs.rewards.creekBench?'E  ·  Sit on Jun’s bench':'E  ·  Sit by the creek',
+    action:()=>rest('creek')
   };
 
   // Jun at Harunoki Bathhouse.
@@ -1142,7 +1441,7 @@ function getInteractable(){
       guide.sync();persist();
     }
   };
-  const emiPos=world.getEmiPosition(!day&&current!==1,gs);
+  const emiPos=world.getEmiPosition(skyWeather.rain>.15,gs);
   if(Math.hypot(x-emiPos.x,z-emiPos.z)<2.8){
     if(gs.inventory.soup>0&&gs.acceptedFavors.includes('emi-soup'))return {
       prompt:'E  ·  Give warm daikon soup to Emi',
@@ -1188,11 +1487,14 @@ function getInteractable(){
         guide.sync();persist();
       }
     };
-    return {prompt:'E  ·  Photograph the valley from Cedar Ridge',action:takePhoto};
+    return {prompt:'E  ·  Sit at Cedar Ridge     K  ·  Photograph the valley',action:()=>rest('ridge')};
   }
 
-  // Window seat.
-  if(Math.hypot(x-tx,z-tz)<3.2)return {prompt:'E  ·  Sit by the window',action:rest};
+  if(!cafeFallback.visible && Math.hypot(x-.4,z-8.94)<1.45)
+    return {prompt:'E  ·  Sit in the café booth',action:()=>rest('booth')};
+
+  // Window seat (winter kotatsu).
+  if(Math.hypot(x-tx,z-tz)<3.2)return {prompt:current===1?'E  ·  Sit by the kotatsu':'E  ·  Sit by the window',action:rest};
 
   // Pet Shiba.
   if(dog.distanceTo(x,z,ground(x,z))<2.1)return {
@@ -1219,28 +1521,82 @@ function handleAction(){
 }
 
 const cupHome=cup.position.clone();
-const lip=new T.Vector3();
-let sip=0;
+const seats={
+  desk:{eye:[-2.85,5.24,8.57],look:[2.16,-.26],pet:[-1.93,4.29,8.44]},
+  booth:{eye:[.4,1.37,9.65],look:[.25,-.14],pet:[1.37,.124,8.94]},
+  veranda:{eye:[-2.06,1.23,.22],look:[.88,-.23],pet:[-2.82,.071,-2.41,1.92]},
+  onsen:{eye:[-15.68,-7.55,-75.9],look:[1.29,-.16],pet:[-15.49,-8.69,-76.8]},
+  waterfall:{eye:[9.5,-7.71,-91.6],look:[-1.02,.29],pet:[10.58,-8.91,-93.66]},
+  shrine:{eye:[-18.16,-7.71,-89.48],look:[-.36,.055],pet:[-18.98,-8.91,-89.56]},
+  lookout:{eye:[-2.5,-3.46,-103],look:[3.16,-.09],pet:[-3.24,-4.51,-102.91]},
+  summit:{eye:[-2.5,.93,-113.35],look:[3.16,-.1],pet:[-3.38,-.09,-113.03]},
+  window:{eye:[-.45,1.42,7.48],look:[1.52,-.09],pet:[-1.81,.338,9.05]},
+  loft:{eye:[0,5.92,5.22],look:[-.14,-.28],pet:[-.84,4.28,6.25]},
+  ridge:{eye:[28.55,ground(29,-4)+1.63,-4],look:[1.92,-.13],pet:[27.96,ground(29,-4)+.31,-3.1]},
+  creek:{eye:[-7.2,ground(-7.2,-62.5)+1.24,-62.5],look:[.76,-.18],pet:[-8.26,ground(-8.26,-62.5)+.06,-62.5]}
+};
+const lip=new T.Vector3(),held=new T.Vector3(),seatEye=new T.Vector3();
+let sip=0,heldAmount=0,relaxing=false,relaxEase=false,seat=null,wasFollowing=false;
+let seated=false,standingYaw,standingPitch,bobPhase=0;
+function feedStove(){
+  gs.stoveFuel=Math.min(480,gs.stoveFuel+180);
+  audio.play('step-wood');
+  guide.announce('A split cedar log catches in the stove.');
+  persist();
+}
 function liftCup(dt){
-  if(!sip)return;
-  sip=Math.min(3.2,sip+dt);
+  const remote=seated&&seat!==seats.window;
+  const target=relaxing||remote?1:0;
+  heldAmount=gs.settings.reduceMotion||remote?target:T.MathUtils.damp(heldAmount,target,5,dt);
+  if(Math.abs(target-heldAmount)<.001)heldAmount=target;
+  if(sip)sip=Math.min(3.2,sip+dt);
   const lift=T.MathUtils.smoothstep(sip,0,1.15)*(1-T.MathUtils.smoothstep(sip,1.95,3.2));
-  lip.set(.1,-.193,-.285).applyQuaternion(camera.quaternion).add(camera.position);
-  cup.position.lerpVectors(cupHome,lip,lift);
-  cup.rotation.z=-.28*Math.sin(Math.PI*lift/2);
+  held.set(.34,-.39,-.79).applyQuaternion(camera.quaternion).add(camera.position);
+  lip.set(.06,-.21,-.49).applyQuaternion(camera.quaternion).add(camera.position);
+  cup.position.lerpVectors(cupHome,held,heldAmount).lerp(lip,lift);
+  cup.rotation.set(.26*lift,yaw*Math.max(lift,heldAmount),0,'YXZ');
   if(sip>=3.2)sip=0;
 }
-
-let seated=false,standingYaw,standingPitch,bobPhase=0;
+function relax(next){
+  if(next===relaxing)return;
+  relaxing=next;
+  relaxEase=next&&Boolean(seat);
+  if(relaxEase&&gs.settings.reduceMotion){
+    [yaw,pitch]=seat.look;
+    relaxEase=false;
+  }
+  document.body.classList.toggle('relaxing',next);
+  if(next){
+    wasFollowing=dog.following;
+    if(!dog.inBasket)dog.sitBeside(...seat.pet);
+  }else if(!dog.inBasket){
+    if(wasFollowing)dog.call();
+    else dog.setFloor(playerFloor==='upstairs');
+  }
+}
+function leaveSeat(){
+  relax(false);
+  relaxEase=false;
+  seat=null;
+  seated=false;
+  sip=heldAmount=0;
+  yaw=standingYaw;pitch=standingPitch;
+  document.body.classList.remove('resting');
+}
 service.onclick=()=>{audio.unlock();if(nearby()&&!seated)shop.toggle();};
-function rest(){
-  if(paused()||sip||riding)return;
-  if(!seated&&Math.hypot(x-tx,z-tz)>3.7)return;
-  seated=!seated;
+function rest(id='window'){
+  if(paused()||riding)return;
   audio.play('ui');
-  document.body.classList.toggle("resting",seated);
-  if(seated){standingYaw=yaw;standingPitch=pitch;yaw=1.52;pitch=-.09;}
-  else {yaw=standingYaw;pitch=standingPitch;}
+  if(seated)leaveSeat();
+  else{
+    seat=seats[id];
+    seatEye.fromArray(seat.eye);
+    if(id==='creek'&&!gs.rewards.creekBench)seatEye.y-=.36;
+    seated=true;
+    document.body.classList.add('resting');
+    standingYaw=yaw;standingPitch=pitch;
+    [yaw,pitch]=seat.look;
+  }
   persist();
 }
 
@@ -1252,6 +1608,8 @@ onkeydown=e=>{
     return;
   }
   if(e.code==='Escape'){
+    if(diaryDlg.open){e.preventDefault();diaryDlg.close();return;}
+    if(keyLetterDlg.open){e.preventDefault();keyLetterDlg.close();return;}
     if(note.open){e.preventDefault();note.close();return;}
     if(guide.paperOpen){e.preventDefault();guide.close();return;}
     if(guide.boardOpen){e.preventDefault();document.getElementById('board').close();return;}
@@ -1259,6 +1617,7 @@ onkeydown=e=>{
     if(!document.pointerLockElement){e.preventDefault();guide.openPause();}
     return;
   }
+  if(diaryDlg.open||keyLetterDlg.open)return;
   if(e.code==='Tab'){e.preventDefault();if(!note.open&&!guide.pauseOpen)guide.toggle('notebook');return;}
   if(e.code==='KeyM'&&!note.open&&!guide.pauseOpen){guide.toggle('map');return;}
   if(e.code==='KeyJ'&&!note.open&&!guide.pauseOpen){guide.toggle('calendar');return;}
@@ -1267,15 +1626,21 @@ onkeydown=e=>{
   if(e.code==='Enter'&&guide.paperOpen&&!document.activeElement?.closest('button,[role="button"]')){guide.close();return;}
   if(e.code==='KeyV'){audio.toggleMute();gs.settings.muted=audio.muted;syncMuteLabel();guide.announce(audio.muted?'Sound muted':'Sound restored',2.2);persist();return;}
   if(paused())return;
+  if(e.code==='KeyR'&&seated)relax(!relaxing);
+  if(e.code==='KeyL'&&!seated){
+    const inter=getInteractable();
+    if(inter?.altWall)inter.altWall();
+    else if(playerFloor==='downstairs'&&Math.hypot(x-PLACES.stovePot.x,z-PLACES.stovePot.z)<2.3)feedStove();
+  }
   if(e.code==='KeyH')document.body.classList.toggle('hideHud');
   if(e.code==='KeyT')changeLight();
   if(e.code==='KeyC')advanceSeason();
   if(e.code==='KeyE')handleAction();
   if(e.code==='KeyF'){
-    if(seated&&!sip){sip=.001;audio.play('sip');}
-    else handleAction();
+    if(!seated)handleAction();
+    else if(!sip){sip=.001;audio.play('sip');}
   }
-  if(e.code==='KeyK')takePhoto();
+  if(e.code==='KeyK')takePhoto(e.shiftKey);
   if((e.code==='KeyB'||e.code==='Space')&&riding){e.preventDefault();audio.play('bell');guide.announce('Ring-ring!',1.2);}
   if(e.code==='KeyP'){if(playerFloor==='upstairs')dog.setFloor(true);dog.call();audio.play('whistle');guide.announce('You whistled · The Shiba is coming');persist();}
   if(e.code==='KeyO'&&nearby()&&!seated)shop.toggle();
@@ -1289,17 +1654,33 @@ renderer.domElement.onmousedown=()=>{if(!paused())drag=true;};
 onmouseup=()=>drag=false;
 onmousemove=e=>{
   if(!paused()&&(document.pointerLockElement||drag)){
+    relaxEase=false;
     const sens=gs.settings.sensitivity||1.0;
     yaw-=e.movementX*.002*sens;
     pitch=T.MathUtils.clamp(pitch-e.movementY*.002*sens,-1.25,1.25);
   }
 };
 function free(a,b){
-  return (shop.canPass(a,b)||!shop.canPass(x,z))&&a>rim(b)+.94&&a<42&&b>-89&&b<22&&!blocks.some(([bx,bz,w,d])=>Math.abs(a-bx)<w&&Math.abs(b-bz)<d);
+  if(current===3){
+    const stall=EVENT_PLACES.matsuri;
+    const distance=(px,pz)=>Math.hypot(px-stall.x,pz-stall.z);
+    if(distance(a,b)<1 && distance(a,b)<distance(x,z))return false;
+  }
+  return (shop.canPass(a,b)||!shop.canPass(x,z))&&a>rim(b)+.94&&a<42&&b>-120&&b<22&&!blocks.some(([bx,bz,w,d])=>Math.abs(a-bx)<w&&Math.abs(b-bz)<d);
+}
+function playerGroundY(px,pz){
+  return ground(px,pz)+mountainRise(px,pz);
 }
 const locationTitle=document.querySelector('.location');
 function locationLabel(now){
   const label=playerFloor==='upstairs'?'Upstairs Loft':
+    Math.hypot(x-EXT_PLACES.summit.x,z-EXT_PLACES.summit.z)<6.0?'Snowy summit':
+    Math.hypot(x-EXT_PLACES.lookout.x,z-EXT_PLACES.lookout.z)<5.5?'Mountain lookout':
+    Math.hypot(x-EXT_PLACES.shrine.x,z-EXT_PLACES.shrine.z)<7.5?'Hidden shrine':
+    Math.hypot(x-EXT_PLACES.waterfall.x,z-EXT_PLACES.waterfall.z)<6.0?'Valley waterfall':
+    Math.hypot(x-EXT_PLACES.station.x,z-EXT_PLACES.station.z)<5.5?'Old station':
+    Math.hypot(x-EXT_PLACES.onsen.x,z-EXT_PLACES.onsen.z)<5.5?'Outdoor onsen':
+    Math.hypot(x-EXT_PLACES.stall.x,z-EXT_PLACES.stall.z)<6.5?'Rice terraces':
     Math.hypot(x-PLACES.gardenCenter.x,z-PLACES.gardenCenter.z)<5.5?'Kitchen garden':
     Math.hypot(x-PLACES.greenhouse.x,z-PLACES.greenhouse.z)<6.5?'Hillside greenhouse':
     Math.hypot(x-PLACES.overlook.x,z-PLACES.overlook.z)<6.0?'Cedar ridge':
@@ -1316,10 +1697,11 @@ function locationLabel(now){
   }
   locationTitle.classList.toggle('faded',now-locationSince>5400);
 }
-// Decoupled fixed-timestep physics & AI simulation (25Hz).
+// Decoupled fixed-timestep physics & AI simulation (50Hz).
 function stepSimulation(dt,time){
   prevSimX=x;prevSimZ=z;
-  tickCalendar(dt);
+  tickCalendar(relaxing?dt*.25:dt);
+  gs.stoveFuel=Math.max(0,gs.stoveFuel-dt);
   if(!paused()){
     const f=+keys.has('KeyW')-+keys.has('KeyS');
     const s=+keys.has('KeyD')-+keys.has('KeyA');
@@ -1337,6 +1719,9 @@ function stepSimulation(dt,time){
       if(Math.abs(nx-PLACES.bridge.x)<2.2&&Math.abs(nz-PLACES.bridge.z)<3.0){
         scooterSpeed=0;
         guide.announce('Blue footbridge is too narrow for the scooter — park & walk',2.6);
+      }else if(valleyExt.isScooterBlocked(nx,nz)){
+        scooterSpeed=0;
+        guide.announce('Shrine path is walking-only — leave the scooter at Cedar fork P',2.6);
       }else if(free(nx,nz)){
         gs.scooter.x=nx;gs.scooter.z=nz;
       }else{
@@ -1360,10 +1745,16 @@ function stepSimulation(dt,time){
   }
   const lite=Boolean(gs.settings.macAirMode);
   const cafeActive=streamer.isSectorActive('cafe');
-  sway(time,dt,cafeActive,lite);
+  sway(time,dt,cafeActive,lite,skyWeather.wind);
   kettleSteam(time+.7,null,cafeActive);
-  shop.update(time,dt);
-  world.update(time,dt,gs,!day&&current!==1);
+  shop.setBusBusy(naoOnDutyOrHome(gs));
+  shop.update(time,dt,fumiAtBar(gs));
+  world.update(time,dt,gs,skyWeather.rain>.15,shop.stage==='away');
+  home.update(time,gs,skyWeather);
+  const emiNow=world.getEmiPosition(skyWeather.rain>.15,gs);
+  residentsExt.update(time,gs,skyWeather,emiNow,seat===seats.veranda,dt);
+  valleyExt.update(time,dt,gs,starlight.value);
+  eventsExt.update(time,gs,starlight.value);
   dog.update(camera.position,time,dt,world.getBasketWorldPos(),gs.scooter.yaw);
   streamer.update(x,z,playerFloor,time);
 }
@@ -1397,8 +1788,24 @@ function render(now){
   // Smooth mouse/arrow look runs every rendered frame.
   const lookDt=Math.min(0.05,rawElapsed);
   if(!paused()){
-    yaw+=((+keys.has('ArrowLeft'))-(+keys.has('ArrowRight')))*lookDt*1.7;
-    pitch=T.MathUtils.clamp(pitch+(+keys.has('ArrowUp')-+keys.has('ArrowDown'))*lookDt,-1.25,1.25);
+    const ay=(+keys.has('ArrowLeft'))-(+keys.has('ArrowRight'));
+    const ap=(+keys.has('ArrowUp'))-(+keys.has('ArrowDown'));
+    if(ay||ap)relaxEase=false;
+    if(relaxing&&relaxEase&&seat){
+      const dy=Math.atan2(Math.sin(seat.look[0]-yaw),Math.cos(seat.look[0]-yaw));
+      const dp=seat.look[1]-pitch;
+      if(gs.settings.reduceMotion||(Math.abs(dy)<.002&&Math.abs(dp)<.002)){
+        [yaw,pitch]=seat.look;
+        relaxEase=false;
+      }else{
+        const k=1-Math.exp(-lookDt*6);
+        yaw+=dy*k;
+        pitch+=dp*k;
+      }
+    }else{
+      yaw+=ay*lookDt*1.7;
+      pitch=T.MathUtils.clamp(pitch+ap*lookDt,-1.25,1.25);
+    }
   }
 
   // Fixed-timestep physics accumulator (capped to prevent spiral-of-death).
@@ -1411,25 +1818,41 @@ function render(now){
   const rx=prevSimX+(x-prevSimX)*alpha;
   const rz=prevSimZ+(z-prevSimZ)*alpha;
 
-  embers.intensity=5+.48*Math.sin(time*7)+.25*Math.sin(time*13);
+  const heat=T.MathUtils.smoothstep(gs.stoveFuel,0,100);
+  const flicker=1+.096*Math.sin(time*7)+.05*Math.sin(time*13);
+  embers.intensity=(.65+4.35*heat)*flicker;
+  fire.material.emissiveIntensity=(.08+.92*heat)*flicker;
+  fire.scale.y=.13+.42*heat;
+  fire.position.y=.45+fire.scale.y*.5;
   const moving=!seated&&!paused()&&Math.hypot(x-prevSimX,z-prevSimZ)>.002;
   let bobY=0;
   if(gs.settings.headBob&&moving&&!riding){bobPhase+=rawElapsed*9;bobY=Math.sin(bobPhase)*0.045;}
-  if(seated)camera.position.set(-.45,1.42,7.48);
-  else if(riding)camera.position.set(rx-Math.sin(gs.scooter.yaw)*0.22,ground(rx,rz)+1.58,rz-Math.cos(gs.scooter.yaw)*0.22);
+  if(seated){
+    camera.position.lerp(seatEye,gs.settings.reduceMotion?1:1-Math.exp(-rawElapsed*10));
+    if(camera.position.distanceToSquared(seatEye)<1e-7)camera.position.copy(seatEye);
+  }
+  else if(riding)camera.position.set(rx-Math.sin(gs.scooter.yaw)*0.22,playerGroundY(rx,rz)+1.58,rz-Math.cos(gs.scooter.yaw)*0.22);
   else if(playerFloor==='upstairs')camera.position.set(rx,4.22+1.67+bobY,rz);
-  else camera.position.set(rx,ground(rx,rz)+1.67+bobY,rz);
+  else camera.position.set(rx,playerGroundY(rx,rz)+1.67+bobY,rz);
 
-  trail.update(rx,rz);
+  // Keep the sky dome inside the far clip plane even at the summit.
+  sky.position.copy(camera.position);
+  skyTime.value=time;
+  const pulse=(time+7)%43;
+  lightning.value=gs.settings.flashes&&current===3&&pulse<1.5
+    ? skyWeather.storm*.34*Math.sin(pulse*Math.PI/1.5)**2 : 0;
+  atmosphere(time,camera,skyWeather);
+  trail.update(rx,rz,time,skyWeather);
+  updateFurnishings(rx,rz,time);
   garden.animate(rawElapsed);
-  precipitation(time,current===1,day,lite);
+  precipitation(time,skyWeather.snow>0,skyWeather.rain+skyWeather.snow,lite);
 
   const inter=getInteractable();
   stairsBtn.hidden=playerFloor!=='upstairs'||seated||riding;
   service.hidden=seated||riding||!nearby();
   const status=shop.open?'O · Close café':'O · Open café';
   if(service.textContent!==status)service.textContent=status;
-  const nextHelp=seated?'':inter?inter.prompt:(shop.isOrderActive&&nearby()?'Nao’s order slip is clipped by the dripper':'');
+  const nextHelp=inter?inter.prompt:(shop.isOrderActive&&nearby()?'Nao’s order slip is clipped by the dripper':'');
   if(nextHelp!==lastHelpTxt){lastHelpTxt=nextHelp;help.textContent=nextHelp;}
 
   speedoEl.hidden=!riding;
@@ -1445,7 +1868,7 @@ function render(now){
 
   camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);
   liftCup(rawElapsed);
-  drift(time,cup.position,streamer.isSectorActive('cafe'));
+  drift(time,cup.position,seated||streamer.isSectorActive('cafe'));
   locationLabel(now);
   const indoor=playerFloor==='downstairs'&&rz>1.4&&rz<10.6&&Math.abs(rx)<4.5;
   const veranda=playerFloor==='downstairs'&&rz>-1.4&&rz<=1.4&&Math.abs(rx)<4.5;
@@ -1453,16 +1876,21 @@ function render(now){
   const busPos=world.getBusPosition();
   audio.update({
     dt:rawElapsed,time,indoor,veranda,upstairs:playerFloor==='upstairs',nearStove,
-    rain:!day,snow:current===1,moving,
-    busDistance:Math.hypot(rx-busPos.x,rz-busPos.z),
+    rain:skyWeather.rain,snow:skyWeather.snow>0,moving,
+    relaxing,fire:heat,
+    busDistance:busPos?Math.hypot(rx-busPos.x,rz-busPos.z):Infinity,
     creekDistance:streamer.state.creekDist,
+    fallsDistance:Math.hypot(rx-valleyExt.fallsPos.x,rz-valleyExt.fallsPos.z),
+    cafeDistance:Math.hypot(rx,rz-6),
+    summer:current===3,
+    daylight:daylight.value,
     riding,scooterSpeed,
-    morning:golden
+    morning:gs.dayProgress<.16
   });
   guide.update({x:rx,z:rz,yaw,seasonIndex:current,seasonSeconds,lightMode,zone,game:gs,busPos},rawElapsed);
   lightLane();
   assignLamps(lite);
-  draw(current===1||day,day,golden);
+  draw(skyWeather.rain<.1,daylight.value,sunset.value);
   scheduleFrame();
 }
 onresize=()=>{
@@ -1475,7 +1903,7 @@ onresize=()=>{
 };
 onresize();
 requestAnimationFrame(now=>{
-  stepSimulation(FIXED_DT,now*.001);
+  stepSimulation(0,now*.001);
   render(now);
   loading.classList.add('done');
   setTimeout(()=>loading.remove(),480);

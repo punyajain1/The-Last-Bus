@@ -24,3 +24,6 @@ tmp/
 # Environment files
 .env
 .env.*
+
+# Local preview only. Distribution terms pending.
+/assets/harunoki/local/

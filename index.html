@@ -88,6 +88,7 @@
 
   <div class="footer">
     <div id="help"></div>
+  <div id="radioCaption" hidden></div>
     <div class="actions">
       <button id="stairsBtn" hidden>↓ Go downstairs</button>
       <button id="service">O · Open café</button>
@@ -128,14 +129,14 @@
     <button data-page="controls">Controls</button>
   </nav>
   <section id="map" class="sheet">
-    <svg viewBox="-40 -95 85 114" id="chart" role="img" aria-label="North up bus-route map of Harunoki Valley">
+    <svg viewBox="-40 -122 85 141" id="chart" role="img" aria-label="North up bus-route map of Harunoki Valley">
       <defs>
         <pattern id="contour" width="11" height="18" patternUnits="userSpaceOnUse"><path d="M5 0Q-1 4 5 9T5 18" fill="none" stroke="#779077" stroke-opacity=".28" stroke-width=".32"/></pattern>
         <pattern id="mist" width="12" height="8" patternUnits="userSpaceOnUse"><path d="M1 3h6M5 5h5" stroke="#ffedc7" stroke-opacity=".55" stroke-width=".42"/></pattern>
         <path id="fir" d="M0 0v-1m-2 0h4L.78-3H1.5L0-6-1.5-3H-.8Z" stroke-width=".27" stroke="currentColor" fill="currentColor"/>
       </defs>
-      <rect x="-40" y="-95" width="85" height="114" fill="#ece2c4"/>
-      <rect x="-40" y="-95" width="85" height="114" fill="url(#contour)"/>
+      <rect x="-40" y="-122" width="85" height="141" fill="#ece2c4"/>
+      <rect x="-40" y="-122" width="85" height="141" fill="url(#contour)"/>
       <polygon id="mapCliff" fill="#89aeb0" stroke="#3c6066" stroke-width=".75"/>
       <polygon id="mapFog" fill="url(#mist)"/>
       <g id="trees"></g>
@@ -146,14 +147,18 @@
       <g id="buildings" fill="#8a503a" stroke="#faf0cd" stroke-width=".45"></g>
       <g id="markers"></g>
       <g class="mapLabels">
-        <text x="0" y="-88" text-anchor="middle">Harunoki</text>
+        <text x="-2.5" y="-118" text-anchor="middle">Summit</text>
+        <text x="-16.5" y="-99" text-anchor="middle">Shrine</text>
+        <text x="14.5" y="-99" text-anchor="middle">Falls</text>
+        <text x="0" y="-81" text-anchor="middle">Station</text>
+        <text x="0" y="-61" text-anchor="middle">Harunoki</text>
         <text x="-27" y="-22" transform="rotate(-70 -27 -22)" class="waterText">Cliff edge</text>
         <text x="25" y="-33" text-anchor="middle">Greenhouse</text>
         <text x="28" y="3" text-anchor="middle">Cedar ridge</text>
-        <text x="-16" y="-75" text-anchor="middle">Bathhouse</text>
+        <text x="-17" y="-81" text-anchor="middle">Onsen</text>
         <text x="1" y="14" text-anchor="middle">Last Bus Café</text>
       </g>
-      <g transform="translate(36 -83)" fill="#203a48"><text y="-3" text-anchor="middle" font-size="3.6">N</text><path d="M0 0l2.1 7.6L0 5.8-2.1 7.6Z"/></g>
+      <g transform="translate(36 -110)" fill="#203a48"><text y="-3" text-anchor="middle" font-size="3.6">N</text><path d="M0 0l2.1 7.6L0 5.8-2.1 7.6Z"/></g>
       <circle id="targetRing" r="4.6" fill="none" stroke="#b83c28" stroke-width=".75" stroke-dasharray="1.4 1" visibility="hidden"/>
       <g id="scooterPin" visibility="hidden"><rect x="-1.6" y="-1.6" width="3.2" height="3.2" rx=".6" fill="#b83c28" stroke="#fff7df" stroke-width=".5"/></g>
       <g id="busPin"><circle r="1.7" fill="#b83c28" stroke="#ffe7b0" stroke-width=".45"/></g>
@@ -183,7 +188,18 @@
     <div id="seasonStatus"></div>
     <div class="calendarLine"><div id="yearTrack"></div></div>
     <div id="skyChoices" aria-label="Lighting"></div>
-    <p>Each season lasts 12 minutes of play, or advances gently every few sleeps. Time rests while the notebook is open.</p>
+    <div class="forecastRow">
+      <label>Weather <select id="weatherChoice">
+        <option value="auto">Follow forecast</option>
+        <option value="clear">Clear</option>
+        <option value="mist">Valley mist</option>
+        <option value="rain">Rain</option>
+        <option value="storm">Summer storm</option>
+        <option value="snow">Snow</option>
+      </select></label>
+      <span id="forecast"></span>
+    </div>
+    <p>A day lasts 12 minutes. Seasons turn every 12 minutes or every fourth sleep. Previewing light keeps your clock intact. Time rests while the notebook is open.</p>
   </section>
   <section id="controls" class="sheet" hidden>
     <h2>Life on the ridge</h2>
@@ -191,6 +207,34 @@
     <p>Click the view to look around freely, or drag without locking. Head bob starts off and can be toggled from Pause (Esc).</p>
   </section>
   <footer><span id="guideLocation"></span><button id="resume">Back to the valley　↵</button></footer>
+</dialog>
+
+<!-- Upstairs desk diary & album wall modal -->
+<dialog id="diary" aria-label="Upstairs desk diary and album">
+  <header><span>HARUNOKI DIARY　 /　 FILM &amp; WALL</span><button id="closeDiary" aria-label="Close">×</button></header>
+  <div class="diaryBody">
+    <p id="diaryMeta"></p>
+    <textarea id="diaryText" rows="3" maxlength="220" placeholder="Write a quiet line about today..."></textarea>
+    <div class="diaryBtns">
+      <button id="saveDiaryBtn" class="primaryBtn" type="button">Save diary page</button>
+      <button id="filmBtn" class="ghostBtn" type="button">Take film shot (next bus)</button>
+      <span id="filmStatus"></span>
+    </div>
+    <div id="diaryStatus" role="status"></div>
+    <h3>Recent pages</h3>
+    <div id="diaryEntries"></div>
+    <h3>Choose upstairs photo wall</h3>
+    <div id="wallPicker"></div>
+  </div>
+</dialog>
+
+<!-- Year-1 key letter beneath the till -->
+<dialog id="keyLetter" aria-label="Fumi's key letter">
+  <small>UNDER THE TILL　 /　 ONE YEAR IN HARUNOKI</small>
+  <span>鍵</span>
+  <p>You made it through all four seasons of wind, rain, cherry petals and snow. Keep the brass keys on the nail by the door. The kettle is yours now, the first red bus still stops at 07:10, and Mugi is waiting by the step. Take as many quiet years as you like.</p>
+  <p>— Fumi</p>
+  <button id="closeKeyLetter" type="button">Keep the keys</button>
 </dialog>
 
 <!-- Escape pause & accessibility settings -->
@@ -202,9 +246,14 @@
     <label class="settingRow"><span>Camera sensitivity</span><input id="sensRange" type="range" min="0.4" max="2.2" step="0.1" value="1"><em id="sensVal">1.0×</em></label>
     <label class="settingRow"><span>Field of view</span><input id="fovRange" type="range" min="55" max="85" step="1" value="66"><em id="fovVal">66°</em></label>
     <label class="settingRow"><span>Sound volume</span><input id="volRange" type="range" min="0" max="1" step="0.05" value="0.72"><em id="volVal">72%</em></label>
+    <label class="settingRow"><span>Music (vinyl)</span><input id="musicRange" type="range" min="0" max="1" step="0.05" value="0.45"><em id="musicVal">45%</em></label>
+    <label class="settingRow"><span>Village radio</span><input id="radioRange" type="range" min="0" max="1" step="0.05" value="0.55"><em id="radioVal">55%</em></label>
+    <label class="settingRow"><span>Valley ambience</span><input id="ambRange" type="range" min="0" max="1" step="0.05" value="0.85"><em id="ambVal">85%</em></label>
     <label class="settingRow"><span>Frame rate cap</span><select id="fpsSelect"><option value="60">60 FPS</option><option value="30">30 FPS</option></select><em id="fpsVal">60</em></label>
     <label class="settingRow"><span>Resolution scale</span><select id="dprSelect"><option value="1">1.0× (coolest)</option><option value="1.25">1.25× (balanced)</option><option value="1.5">1.5× (sharp)</option></select><em id="dprVal">1.5×</em></label>
     <label class="settingRow checkRow"><span>Mute sound</span><input id="muteCheck" type="checkbox"></label>
+    <label class="settingRow checkRow"><span>Reduced motion · Instant seat transitions</span><input id="motionCheck" type="checkbox"></label>
+    <label class="settingRow checkRow"><span>Distant lightning &amp; camera flash</span><input id="flashCheck" type="checkbox"></label>
     <label class="settingRow checkRow"><span>Head bob (off by default)</span><input id="bobCheck" type="checkbox"></label>
     <div class="pauseActions">
       <button id="resetSaveBtn" class="dangerBtn">New game</button>

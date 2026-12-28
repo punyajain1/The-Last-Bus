@@ -1,7 +1,10 @@
 // Procedural Web Audio soundscape and foley (no external audio assets needed).
-export function createAudio(initialVolume = 0.72, initialMuted = false) {
+export function createAudio(initialVolume = 0.72, initialMuted = false, initialMix = {}) {
   let ctx = null;
   let master = null;
+  let ambienceBus = null;
+  let musicBus = null;
+  let radioBus = null;
   let windGain = null;
   let windFilter = null;
   let rainGain = null;
@@ -12,7 +15,17 @@ export function createAudio(initialVolume = 0.72, initialMuted = false) {
   let scooterOsc = null;
   let scooterGain = null;
   let creekGain = null;
+  let cicadaGain = null;
+  let cicadaOsc = null;
+  let fallsGain = null;
+  let kettleGain = null;
+  let vinylTimer = null;
+  let vinylStep = 0;
+  let currentTrack = 'off';
   let volume = initialVolume;
+  let musicVolume = initialMix.musicVolume ?? 0.45;
+  let radioVolume = initialMix.radioVolume ?? 0.55;
+  let ambienceVolume = initialMix.ambienceVolume ?? 0.85;
   let muted = initialMuted;
   let suspended = false;
   let stepAccum = 0;
@@ -51,6 +64,18 @@ export function createAudio(initialVolume = 0.72, initialMuted = false) {
     master.gain.value = muted || suspended ? 0 : volume;
     master.connect(ctx.destination);
 
+    ambienceBus = ctx.createGain();
+    ambienceBus.gain.value = ambienceVolume;
+    ambienceBus.connect(master);
+
+    musicBus = ctx.createGain();
+    musicBus.gain.value = musicVolume;
+    musicBus.connect(master);
+
+    radioBus = ctx.createGain();
+    radioBus.gain.value = radioVolume;
+    radioBus.connect(master);
+
     // Valley breeze.
     const windSrc = ctx.createBufferSource();
     windSrc.buffer = makeNoiseBuffer(4, true);
@@ -61,7 +86,7 @@ export function createAudio(initialVolume = 0.72, initialMuted = false) {
     windFilter.Q.value = 0.8;
     windGain = ctx.createGain();
     windGain.gain.value = 0.04;
-    windSrc.connect(windFilter).connect(windGain).connect(master);
+    windSrc.connect(windFilter).connect(windGain).connect(ambienceBus);
     windSrc.start();
 
     // Rain hiss.
@@ -74,7 +99,7 @@ export function createAudio(initialVolume = 0.72, initialMuted = false) {
     rainFilter.Q.value = 0.5;
     rainGain = ctx.createGain();
     rainGain.gain.value = 0;
-    rainSrc.connect(rainFilter).connect(rainGain).connect(master);
+    rainSrc.connect(rainFilter).connect(rainGain).connect(ambienceBus);
     rainSrc.start();
 
     // Creek babble.
@@ -87,8 +112,46 @@ export function createAudio(initialVolume = 0.72, initialMuted = false) {
     creekFilter.Q.value = 1.2;
     creekGain = ctx.createGain();
     creekGain.gain.value = 0;
-    creekSrc.connect(creekFilter).connect(creekGain).connect(master);
+    creekSrc.connect(creekFilter).connect(creekGain).connect(ambienceBus);
     creekSrc.start();
+
+    // Waterfall mist roar (forest east trail).
+    const fallsSrc = ctx.createBufferSource();
+    fallsSrc.buffer = makeNoiseBuffer(3.5, true);
+    fallsSrc.loop = true;
+    const fallsFilter = ctx.createBiquadFilter();
+    fallsFilter.type = 'bandpass';
+    fallsFilter.frequency.value = 520;
+    fallsFilter.Q.value = 0.7;
+    fallsGain = ctx.createGain();
+    fallsGain.gain.value = 0;
+    fallsSrc.connect(fallsFilter).connect(fallsGain).connect(ambienceBus);
+    fallsSrc.start();
+
+    // Gentle kettle steam hiss inside café.
+    const kettleSrc = ctx.createBufferSource();
+    kettleSrc.buffer = makeNoiseBuffer(2.0, false);
+    kettleSrc.loop = true;
+    const kettleFilter = ctx.createBiquadFilter();
+    kettleFilter.type = 'highpass';
+    kettleFilter.frequency.value = 3200;
+    kettleGain = ctx.createGain();
+    kettleGain.gain.value = 0;
+    kettleSrc.connect(kettleFilter).connect(kettleGain).connect(ambienceBus);
+    kettleSrc.start();
+
+    // Summer cicadas chorus.
+    cicadaOsc = ctx.createOscillator();
+    cicadaOsc.type = 'sawtooth';
+    cicadaOsc.frequency.value = 4150;
+    const cicadaFilter = ctx.createBiquadFilter();
+    cicadaFilter.type = 'bandpass';
+    cicadaFilter.frequency.value = 4200;
+    cicadaFilter.Q.value = 6.0;
+    cicadaGain = ctx.createGain();
+    cicadaGain.gain.value = 0;
+    cicadaOsc.connect(cicadaFilter).connect(cicadaGain).connect(ambienceBus);
+    cicadaOsc.start();
 
     // Stove warmth bed.
     const stoveSrc = ctx.createBufferSource();
@@ -99,7 +162,7 @@ export function createAudio(initialVolume = 0.72, initialMuted = false) {
     stoveFilter.frequency.value = 170;
     stoveGain = ctx.createGain();
     stoveGain.gain.value = 0;
-    stoveSrc.connect(stoveFilter).connect(stoveGain).connect(master);
+    stoveSrc.connect(stoveFilter).connect(stoveGain).connect(ambienceBus);
     stoveSrc.start();
 
     // Distant red bus diesel idle (subtle low pulse).
@@ -111,7 +174,7 @@ export function createAudio(initialVolume = 0.72, initialMuted = false) {
     busFilter.frequency.value = 110;
     busGain = ctx.createGain();
     busGain.gain.value = 0;
-    busOsc.connect(busFilter).connect(busGain).connect(master);
+    busOsc.connect(busFilter).connect(busGain).connect(ambienceBus);
     busOsc.start();
 
     // Scooter engine putt-putt (active only while riding).
@@ -123,8 +186,10 @@ export function createAudio(initialVolume = 0.72, initialMuted = false) {
     scooterFilter.frequency.value = 260;
     scooterGain = ctx.createGain();
     scooterGain.gain.value = 0;
-    scooterOsc.connect(scooterFilter).connect(scooterGain).connect(master);
+    scooterOsc.connect(scooterFilter).connect(scooterGain).connect(ambienceBus);
     scooterOsc.start();
+
+    if (currentTrack !== 'off') setRecord(currentTrack);
   }
 
   function applyGain(timeConst = 0.08) {
@@ -139,7 +204,7 @@ export function createAudio(initialVolume = 0.72, initialMuted = false) {
 
   function setMuted(next) {
     muted = Boolean(next);
-    localStorage.setItem('harunokiMuted', muted ? '1' : '0');
+    try { localStorage.setItem('harunokiMuted', muted ? '1' : '0'); } catch { /* Playback works without storage. */ }
     if (!muted) unlock();
     applyGain(0.06);
   }
@@ -148,6 +213,92 @@ export function createAudio(initialVolume = 0.72, initialMuted = false) {
     setMuted(!muted);
     if (!muted) play('ui');
     return muted;
+  }
+
+  function setMix({ music, radio, ambience } = {}) {
+    if (music !== undefined) {
+      musicVolume = Math.max(0, Math.min(1, music));
+      if (musicBus && ctx) musicBus.gain.setTargetAtTime(musicVolume, ctx.currentTime, 0.08);
+    }
+    if (radio !== undefined) {
+      radioVolume = Math.max(0, Math.min(1, radio));
+      if (radioBus && ctx) radioBus.gain.setTargetAtTime(radioVolume, ctx.currentTime, 0.08);
+    }
+    if (ambience !== undefined) {
+      ambienceVolume = Math.max(0, Math.min(1, ambience));
+      if (ambienceBus && ctx) ambienceBus.gain.setTargetAtTime(ambienceVolume, ctx.currentTime, 0.08);
+    }
+  }
+
+  function stopVinyl() {
+    if (vinylTimer) {
+      clearInterval(vinylTimer);
+      vinylTimer = null;
+    }
+  }
+
+  function scheduleVinylNote(freq, duration, peak, type = 'triangle') {
+    if (!ctx || !musicBus || muted || suspended || ctx.state !== 'running') return;
+    const t0 = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t0);
+    filter.type = 'lowpass';
+    filter.frequency.value = type === 'sine' ? 1200 : 880;
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(peak, t0 + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+    osc.connect(filter).connect(gain).connect(musicBus);
+    osc.start(t0);
+    osc.stop(t0 + duration + 0.06);
+  }
+
+  // Lazy-start procedural vinyl loops. Switching or resuming never doubles a loop.
+  function setRecord(track = 'off') {
+    currentTrack = track;
+    stopVinyl();
+    if (!ctx || track === 'off') return;
+    const jazzChords = [
+      [174.61, 220, 261.63, 329.63],
+      [164.81, 196, 246.94, 293.66],
+      [146.83, 174.61, 220, 261.63],
+      [130.81, 196, 246.94, 329.63],
+    ];
+    const guitarSeq = [261.63, 329.63, 392, 440, 392, 329.63, 293.66, 392];
+    const tick = () => {
+      if (muted || suspended || !ctx || ctx.state !== 'running') return;
+      if (track === 'jazz') {
+        const chord = jazzChords[vinylStep % jazzChords.length];
+        chord.forEach((f, i) => setTimeout(() => scheduleVinylNote(f, 2.8, 0.032, 'sine'), i * 65));
+      } else if (track === 'guitar') {
+        const note = guitarSeq[vinylStep % guitarSeq.length];
+        scheduleVinylNote(note, 1.5, 0.048, 'triangle');
+        if (vinylStep % 4 === 0) scheduleVinylNote(note / 2, 2.4, 0.035, 'sine');
+      }
+      vinylStep += 1;
+    };
+    tick();
+    vinylTimer = setInterval(tick, track === 'jazz' ? 2800 : 720);
+  }
+
+  function playRadioTune() {
+    if (!ctx || !radioBus || muted || suspended || ctx.state !== 'running') return;
+    const t0 = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = makeNoiseBuffer(0.28, false);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1400;
+    filter.Q.value = 2.0;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(0.08, t0 + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28);
+    src.connect(filter).connect(gain).connect(radioBus);
+    src.start(t0);
+    src.stop(t0 + 0.3);
   }
 
   function setSuspended(flag) {
@@ -306,26 +457,44 @@ export function createAudio(initialVolume = 0.72, initialMuted = false) {
     moving,
     busDistance = 99,
     creekDistance = 99,
+    fallsDistance = 99,
+    cafeDistance = 0,
+    summer = false,
+    daylight = 1,
     riding = false,
     scooterSpeed = 0,
     morning = false,
+    relaxing = false,
+    fire = 1,
   }) {
     if (!ctx || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     const gust = 0.5 + 0.5 * Math.sin(time * 0.43) * Math.sin(time * 0.17 + 1.2);
-    const windLevel = indoor && !upstairs ? 0.026 + gust * 0.015 : veranda || upstairs ? 0.055 + gust * 0.04 : 0.078 + gust * 0.055;
-    windGain.gain.setTargetAtTime(windLevel, now, 0.35);
+    const muffle = indoor && !upstairs ? 0.48 : veranda || upstairs ? 0.78 : 1.0;
+    const windLevel = (indoor && !upstairs ? 0.026 + gust * 0.015 : veranda || upstairs ? 0.055 + gust * 0.04 : 0.078 + gust * 0.055);
+    windGain.gain.setTargetAtTime(windLevel * (relaxing ? .65 : 1), now, 0.35);
     windFilter.frequency.setTargetAtTime(indoor && !upstairs ? 210 + gust * 70 : 340 + gust * 210, now, 0.35);
 
-    const rainLevel = rain && !snow ? (indoor && !upstairs ? 0.04 : veranda || upstairs ? 0.08 : 0.125) : 0;
-    rainGain.gain.setTargetAtTime(rainLevel, now, 0.45);
+    const rainLevel = rain && !snow ? rain * (indoor && !upstairs ? 0.04 : veranda || upstairs ? 0.08 : 0.125) : 0;
+    rainGain.gain.setTargetAtTime(rainLevel * (relaxing ? 1.3 : 1), now, 0.45);
     rainFilter.frequency.setTargetAtTime(indoor && !upstairs ? 780 : 1900, now, 0.4);
 
-    const creekLevel = Math.max(0, 1 - creekDistance / 22) * 0.11;
-    creekGain.gain.setTargetAtTime(creekLevel, now, 0.25);
+    const creekLevel = Math.max(0, 1 - creekDistance / 22) * 0.11 * muffle;
+    creekGain.gain.setTargetAtTime(creekLevel * (relaxing ? 1.25 : 1), now, 0.25);
 
-    const stoveLevel = nearStove ? 0.055 : indoor && !upstairs ? 0.014 : 0;
-    stoveGain.gain.setTargetAtTime(stoveLevel, now, 0.3);
+    const fallsLevel = Math.max(0, 1 - fallsDistance / 26) * 0.14 * muffle;
+    fallsGain.gain.setTargetAtTime(fallsLevel * (relaxing ? 1.25 : 1), now, 0.25);
+
+    const cafeNear = Math.max(0, 1 - cafeDistance / 16);
+    const stoveLevel = (nearStove ? 0.055 : indoor && !upstairs ? 0.014 : 0) * cafeNear;
+    stoveGain.gain.setTargetAtTime(stoveLevel * (.25 + .75*fire) * (relaxing ? 1.3 : 1), now, 0.3);
+
+    const kettleLevel = (indoor && !upstairs ? 0.018 : veranda ? 0.008 : 0) * cafeNear * (.35 + .65 * fire);
+    kettleGain.gain.setTargetAtTime(kettleLevel * (relaxing ? 1.35 : 1), now, 0.35);
+
+    const cicadaLevel = summer && daylight > 0.2 && !rain ? (0.014 + 0.008 * Math.sin(time * 0.6)) * muffle : 0;
+    cicadaGain.gain.setTargetAtTime(cicadaLevel, now, 0.6);
+    cicadaOsc.frequency.setTargetAtTime(4120 + 260 * Math.sin(time * 17), now, 0.05);
 
     // Hear the red bus idling gently when downstairs/upstairs window open or nearby.
     const busNear = Math.max(0, 1 - busDistance / 58);
@@ -384,11 +553,17 @@ export function createAudio(initialVolume = 0.72, initialMuted = false) {
   return {
     unlock,
     setVolume,
+    setMix,
+    setRecord,
+    playRadioTune,
     setMuted,
     toggleMute,
     setSuspended,
     play,
     update,
+    get record() {
+      return currentTrack;
+    },
     get muted() {
       return muted;
     },
