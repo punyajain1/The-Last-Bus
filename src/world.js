@@ -1,3 +1,5 @@
+import {landscape} from './surfaces.js';
+import {addChannel} from './water.js';
 import {postcardTexture} from './home.js';
 import {busAt} from './clock.js';
 import * as T from 'three';
@@ -110,30 +112,22 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
   const loopSamples = roadCurve.getSpacedPoints(180);
   const roadVerts = [];
   const halfW = 2.05;
+  // Both adjoining segments must share exactly the same cross-section at a
+  // bend. Otherwise the chipped edges reveal wedges through the paving.
+  const sides=loopSamples.slice(0,-1).map((p,i,loop)=>{
+    const prev=loop[(i+loop.length-1)%loop.length],next=loop[(i+1)%loop.length];
+    const dx=next.x-prev.x,dz=next.z-prev.z,scale=halfW/Math.hypot(dx,dz);
+    return [1,-1].map(sign=>{
+      const x=p.x-sign*dz*scale,z=p.z+sign*dx*scale;
+      return [x,ground(x,z)+.04,z];
+    });
+  });
   for (let i = 0; i < loopSamples.length - 1; i++) {
     const a = loopSamples[i];
-    const b = loopSamples[i + 1];
     // Skip duplicating the existing cedar trail stretch (handled by lane in game.js).
     if (a.x < 9 && a.z > -46 && a.z < -2.5) continue;
-    const tx = b.x - a.x;
-    const tz = b.z - a.z;
-    const len = Math.hypot(tx, tz) || 1;
-    const nx = -tz / len;
-    const nz = tx / len;
-    const ax1 = a.x + nx * halfW;
-    const az1 = a.z + nz * halfW;
-    const ax2 = a.x - nx * halfW;
-    const az2 = a.z - nz * halfW;
-    const bx1 = b.x + nx * halfW;
-    const bz1 = b.z + nz * halfW;
-    const bx2 = b.x - nx * halfW;
-    const bz2 = b.z - nz * halfW;
-    const quad = [
-      [ax1, ground(ax1, az1) + 0.04, az1],
-      [ax2, ground(ax2, az2) + 0.04, az2],
-      [bx2, ground(bx2, bz2) + 0.04, bz2],
-      [bx1, ground(bx1, bz1) + 0.04, bz1],
-    ];
+    const [left,right]=sides[i], [nextLeft,nextRight]=sides[(i+1)%sides.length];
+    const quad=[left,right,nextRight,nextLeft];
     for (const k of [0, 1, 2, 0, 2, 3]) roadVerts.push(...quad[k]);
   }
   const roadGeo = new T.BufferGeometry();
@@ -143,7 +137,7 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
     roadGeo,
     new T.MeshStandardMaterial({ color: 0xb9a27f, roughness: 0.96, side: T.DoubleSide }),
   );
-  loopRoadMesh.receiveShadow = true;
+  landscape(loopRoadMesh,true);
   scene.add(loopRoadMesh);
 
   // --- 2. Upstairs café loft (second story over z ∈ [4.9, 10.5]) ---
@@ -370,54 +364,62 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
   box(6.1, 1.32, 2.66, 0.05, 0.05, 0.28, 0xa88652);
   lettering('洗い場', 6.1, 1.62, 2.48, 0.62, 0.24, '#47362b', '#fae7c2');
 
-  // 4 raised daikon beds with visual growth stages.
-  const bedVisuals = PLACES.bedCoords.map(([bx, bz]) => {
-    box(bx, 0.2, bz, 2.0, 0.4, 1.6, wood, true);
-    const soil = msh(new T.BoxGeometry(1.78, 0.1, 1.38), new T.MeshStandardMaterial({ color: 0x5f422c, roughness: 1 }), bx, 0.37, bz);
-    const plants = new T.Group();
-    plants.position.set(bx, 0.42, bz);
-    scene.add(plants);
-    const sprouts = [];
-    const ripe = [];
-    for (let r = -1; r <= 1; r += 2) {
-      for (let c = -1; c <= 1; c++) {
-        const px = c * 0.5;
-        const pz = r * 0.32;
-        const sp = new T.Group();
-        sp.position.set(px, 0, pz);
-        for (let l = 0; l < 4; l++) {
-          const leaf = msh(new T.BoxGeometry(0.08, 0.18, 0.03), 0x5a8c46, Math.cos(l * 1.57) * 0.04, 0.08, Math.sin(l * 1.57) * 0.04, 0.35, l * 1.57, 0, sp);
-          leaf.scale.y = 1.0;
-        }
-        plants.add(sp);
-        sprouts.push(sp);
-
-        const rp = new T.Group();
-        rp.position.set(px, 0, pz);
-        msh(new T.CylinderGeometry(0.085, 0.06, 0.22, 12), 0xf6f0dc, 0, 0.07, 0, 0, 0, 0, rp);
-        for (let l = 0; l < 6; l++) {
-          const a = (l * Math.PI) / 3;
-          msh(new T.BoxGeometry(0.07, 0.34, 0.035), 0x457d3b, Math.cos(a) * 0.08, 0.28, Math.sin(a) * 0.08, Math.sin(a) * 0.45, a, Math.cos(a) * -0.45, rp);
-        }
-        plants.add(rp);
-        ripe.push(rp);
+  // Share the same three meshes across the beds. Preserve each plant's
+  // pivot when it grows, and only rewrite matrices on a stage change.
+  const sproutLeaf=new T.BoxGeometry(.08,.18,.03);
+  const ripeLeaf=new T.BoxGeometry(.07,.34,.035);
+  const daikon=new T.CylinderGeometry(.085,.06,.22,12);
+  const stamp=new T.Object3D();
+  function leaves(batch,scale,young){
+    const count=young?4:6;
+    const radius=young ? .04 : .08;
+    let index=0;
+    for(const r of [-1,1])for(const c of [-1,0,1]){
+      for(let l=0;l<count;l++){
+        const a=young?l*1.57:l*Math.PI/3;
+        stamp.position.set(c*.5+Math.cos(a)*radius*scale,(young ? .08 : .28)*scale,r*.32+Math.sin(a)*radius*scale);
+        stamp.rotation.set(young ? .35 : Math.sin(a)*.45,a,young?0:-Math.cos(a)*.45);
+        stamp.scale.setScalar(scale);
+        stamp.updateMatrix();
+        batch.setMatrixAt(index++,stamp.matrix);
       }
     }
-    return { soil, sprouts, ripe };
+    batch.instanceMatrix.needsUpdate=true;
+    batch.computeBoundingSphere();
+  }
+  const bedVisuals=PLACES.bedCoords.map(([bx,bz])=>{
+    box(bx,.2,bz,2,.4,1.6,wood,true);
+    const soil=msh(new T.BoxGeometry(1.78,.1,1.38),new T.MeshStandardMaterial({color:0x5f422c,roughness:1}),bx,.37,bz);
+    function crop(geometry,color,count){
+      const mesh=new T.InstancedMesh(geometry,mat(color),count);
+      mesh.position.set(bx,.42,bz);
+      mesh.castShadow=mesh.receiveShadow=true;
+      scene.add(mesh);
+      return mesh;
+    }
+    const sprouts=crop(sproutLeaf,0x5a8c46,24);
+    const ripe=crop(ripeLeaf,0x457d3b,36);
+    const roots=crop(daikon,0xf6f0dc,6);
+    leaves(ripe,1,false);
+    let index=0;
+    const matrix=new T.Matrix4();
+    for(const r of [-1,1])for(const c of [-1,0,1]){
+      roots.setMatrixAt(index++,matrix.makeTranslation(c*.5,.07,r*.32));
+    }
+    return {soil,sprouts,ripe,roots,scale:0};
   });
-
-  function updateBeds(beds) {
-    beds.forEach((bed, i) => {
-      const v = bedVisuals[i];
-      if (!v) return;
-      v.soil.material.color.set(bed.watered ? 0x3b2618 : 0x6b4b32);
-      const showSprout = bed.stage === 'seeded' || bed.stage === 'growing';
-      const showRipe = bed.stage === 'ripe';
-      for (const s of v.sprouts) {
-        s.visible = showSprout;
-        s.scale.setScalar(bed.stage === 'growing' ? 1.35 : 0.72);
+  function updateBeds(beds){
+    beds.forEach((bed,i)=>{
+      const v=bedVisuals[i];
+      if(!v)return;
+      v.soil.material.color.set(bed.watered?0x3b2618:0x6b4b32);
+      v.ripe.visible=v.roots.visible=bed.stage==='ripe';
+      v.sprouts.visible=bed.stage==='seeded'||bed.stage==='growing';
+      const scale=bed.stage==='growing'?1.35:.72;
+      if(v.sprouts.visible&&scale!==v.scale){
+        v.scale=scale;
+        leaves(v.sprouts,scale,true);
       }
-      for (const r of v.ripe) r.visible = showRipe;
     });
   }
   updateBeds(state.beds);
@@ -494,32 +496,20 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
     new T.Vector3(-22.5, -8.94, -63.8),
   ];
   const creekCurve = new T.CatmullRomCurve3(creekPts);
-  const creekVerts = [];
   const cs = creekCurve.getSpacedPoints(48);
-  for (let i = 0; i < cs.length - 1; i++) {
-    const a = cs[i], b = cs[i + 1];
-    const quad = [
-      [a.x, a.y, a.z - 1.35],
-      [a.x, a.y, a.z + 1.35],
-      [b.x, b.y, b.z + 1.35],
-      [b.x, b.y, b.z - 1.35],
-    ];
-    for (const k of [0, 1, 2, 0, 2, 3]) creekVerts.push(...quad[k]);
-  }
-  const creekGeo = new T.BufferGeometry();
-  creekGeo.setAttribute('position', new T.Float32BufferAttribute(creekVerts, 3));
-  creekGeo.computeVertexNormals();
-  const creekMesh = new T.Mesh(
-    creekGeo,
-    new T.MeshStandardMaterial({ color: 0x3a9db2, roughness: 0.14, metalness: 0.25, transparent: true, opacity: 0.85, side: T.DoubleSide }),
-  );
-  scene.add(creekMesh);
+  const creekMesh=addChannel(scene,cs,1.35);
   // Stepping stones along creek bank.
-  for (let i = 0; i < 16; i++) {
-    const p = cs[(i * 3) % cs.length];
-    const side = i % 2 === 0 ? -1.55 : 1.55;
-    msh(new T.DodecahedronGeometry(0.32 + (i % 3) * 0.1, 0), 0x6f6c64, p.x, -8.88, p.z + side, 0, i, 0).scale.set(1.2, 0.55, 1.0);
+  const stones=new T.InstancedMesh(new T.DodecahedronGeometry(1,0),mat(0x6f6c64),16);
+  for(let i=0;i<stones.count;i++){
+    const p=cs[(i*3)%cs.length],radius=.32+i%3*.1;
+    stamp.position.set(p.x,-8.88,p.z+(i%2?1.55:-1.55));
+    stamp.rotation.set(0,i,0);
+    stamp.scale.set(radius*1.2,radius*.55,radius);
+    stamp.updateMatrix();
+    stones.setMatrixAt(i,stamp.matrix);
   }
+  stones.castShadow=stones.receiveShadow=true;
+  scene.add(stones);
 
   // Vivid Blue Footbridge (too narrow for scooter!).
   const brX = PLACES.bridge.x, brZ = PLACES.bridge.z, brY = -8.78;
@@ -591,14 +581,18 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
   lettering('珈琲温室', ghX - 2.6, ghY + 2.35, ghZ, 1.35, 0.36, '#395543', '#ffefd2').rotation.y = -Math.PI / 2;
   // Coffee shrubs inside greenhouse with removable red coffee cherries.
   const cherryClusters = [];
+  const cherryGeometry=new T.SphereGeometry(.065,8,6);
   for (let i = 0; i < 3; i++) {
     const cz = ghZ - 2.1 + i * 2.1;
     msh(new T.CylinderGeometry(0.18, 0.22, 0.35, 10), 0x8c563c, ghX + 0.8, ghY + 0.65, cz);
     msh(new T.SphereGeometry(0.75, 14, 12), 0x356442, ghX + 0.8, ghY + 1.35, cz).scale.set(0.95, 1.05, 0.95);
-    const cluster = new T.Group();
+    const cluster = new T.InstancedMesh(cherryGeometry,mat(0xc73022),6);
+    cluster.receiveShadow=cluster.castShadow=true;
     for (let k = 0; k < 6; k++) {
       const a = (k * Math.PI) / 3;
-      msh(new T.SphereGeometry(0.065, 8, 6), 0xc73022, ghX + 0.8 + Math.cos(a) * 0.55, ghY + 1.25 + (k % 2) * 0.25, cz + Math.sin(a) * 0.55, 0, 0, 0, cluster);
+      cluster.setMatrixAt(k,new T.Matrix4().makeTranslation(
+        ghX+.8+Math.cos(a)*.55,ghY+1.25+(k%2)*.25,cz+Math.sin(a)*.55
+      ));
     }
     scene.add(cluster);
     cherryClusters.push(cluster);
@@ -675,11 +669,13 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
     crateFlask.visible = item === 'flask';
     crateBowl.visible = item === 'emptyBowl';
   }
-  function updateScooter(sc, speed = 0, steer = 0) {
+  function updateScooter(sc, speed = 0, steer = 0, dt = 0) {
     scooter.position.set(sc.x, ground(sc.x, sc.z), sc.z);
-    scooter.rotation.y = sc.yaw;
+    const dx=.57*Math.sin(sc.yaw), dz=.57*Math.cos(sc.yaw);
+    const rise=ground(sc.x+dx,sc.z+dz)-ground(sc.x-dx,sc.z-dz);
+    scooter.rotation.set(-Math.atan2(rise,1.14),sc.yaw,-steer*speed*.012,'YXZ');
     fork.rotation.y = steer * 0.45;
-    for (const w of wheels) w.rotation.x += speed * 0.08;
+    for (const w of wheels) w.rotation.x += speed * dt / .28;
     updateCrate(sc.crateItem);
   }
   updateScooter(state.scooter);
@@ -702,7 +698,6 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
     const ghActive = streamer ? streamer.isSectorActive('greenhouse') : true;
     soupSteam(time + 0.3, null, cafeActive);
     bathSteam(time + 1.1, null, bathActive);
-    if (bathActive) creekMesh.material.opacity = 0.78 + 0.08 * Math.sin(time * 1.4);
 
     // Toggle visible reward props from state.
     personalMug.visible = Boolean(curState.rewards?.personalMug);
@@ -745,7 +740,7 @@ export function buildWorld({ scene, box, lettering, ground, blocks, camera, road
   }
 
   return {
-    loopSamples,
+    loopSamples, creekMesh,
     update,
     updateBeds,
     updateCherries,

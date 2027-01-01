@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {batchArchitecture} from './streaming.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fishermanPresent, photographerPresent, naoAtWheel } from './radio.js';
 import { villager } from './villagers.js';
@@ -66,7 +67,7 @@ function makeStrayCat() {
   return { root: g, tail };
 }
 
-export function buildResidents({ scene, box, ground, camera, houses, villageOffset, state, streamer }) {
+export function buildResidents({ scene, box, cube, ground, camera, houses, villageOffset, state, streamer }) {
   // Elderly fisherman at the blue footbridge.
   const fisherman = villager(scene, 'jun');
   fisherman.root.position.set(-8.6, ground(-8.6, -63.0), -63.0);
@@ -137,6 +138,7 @@ export function buildResidents({ scene, box, ground, camera, houses, villageOffs
   const shutters = [];
   const upperWindows = [];
   const sobaWindow = new T.Group();
+  const houseFrames=new T.Group();
   scene.add(sobaWindow);
   for (const [hx, hz, w, d] of houses) {
     const wz = hz + villageOffset;
@@ -157,10 +159,15 @@ export function buildResidents({ scene, box, ground, camera, houses, villageOffs
       box(hx+col*w*.17,wy+3.54,wz+d/2+.15,.058,.63,.05,0x543623);
     }
     for (const row of [-1,1]) box(hx,wy+3.54+row*.28,wz+d/2+.15,w*.36,.065,.08,0x543623);
-    scene.add(upper);
-    if(hx===12) sobaWindow.add(...scene.children.slice(frameStart));
+    const group=hx===12?sobaWindow:houseFrames;
+    group.add(...scene.children.slice(frameStart));
+    if(hx===12)sobaWindow.add(upper);
+    else scene.add(upper);
     upperWindows.push(litMat);
   }
+  batchArchitecture(houseFrames,cube);
+  batchArchitecture(sobaWindow,cube);
+  scene.add(houseFrames);
 
   const _east = new T.Vector3(1, 0, 0);
   const _south = new T.Vector3(0, 0, 1);

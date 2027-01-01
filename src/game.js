@@ -1,3 +1,8 @@
+import {qualityController,performancePanel} from './performance.js';
+import {rim,shelf,ground,path} from './ground.js';
+import {drive} from './motion.js';
+import {installSurfaces,landscape, dapple, backlight, weatherLight, poissonFilter, finishSurfaces} from './surfaces.js';
+import {addChannel} from './water.js';
 import {advanceClock,clockText,weatherAt,skyAt,skyModes,SEASON_SECONDS} from './clock.js';
 import {loadModels,loadDeferredModels,placeModel,createFurnishings} from './assets.js';
 import {companion} from './cast.js';
@@ -8,7 +13,7 @@ import {tileRoof,noren,weather,steam,valleyAir} from './evening.js';
 import {createGuide} from './guide.js';
 import {createAudio} from './audio.js';
 import {plantSeasons} from './seasons.js';
-import {createSceneryQueue,batchArchitecture,createStreamer} from './streaming.js';
+import {CELL,createGenerator,createSceneryQueue,batchArchitecture,createStreamer} from './streaming.js';
 import {loadState,saveState,resetState,advanceDay,loadAlbum,insertPhotos,loadDiary,saveDiary} from './state.js';
 import {buildHome} from './home.js';
 import {buildResidents,naoAtWheel} from './residents.js';
@@ -23,9 +28,14 @@ import {lighting} from './light.js';
 const {state:gameState,hasSave}=loadState();
 let gs=gameState;
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(gs.settings.fov||66,1,.05,340);
-const scenery=createSceneryQueue(scene);
+const generator=createGenerator();
+const surfacesReady=generator.run({type:'surfaces'});
+const scenery=createSceneryQueue(scene,generator);
 const renderer=new T.WebGLRenderer({antialias:true,powerPreference:gs.settings.macAirMode?'low-power':'default'});document.body.prepend(renderer.domElement);
-const applyDpr=()=>renderer.setPixelRatio(Math.min(devicePixelRatio,gs.settings.dprCap||1.0));
+const quality=qualityController();
+const monitor=performancePanel(renderer,scenery,document.getElementById('performancePanel'));
+monitor.show(gs.settings.performancePanel);
+const applyDpr=()=>renderer.setPixelRatio(Math.min(devicePixelRatio,gs.settings.dprCap||1.0)*quality.scale);
 document.body.classList.toggle('macAir',Boolean(gs.settings.macAirMode));
 applyDpr();renderer.setSize(innerWidth,innerHeight);
 const loading=document.querySelector('#loading');
@@ -33,25 +43,26 @@ const models=await loadModels(renderer).catch(error=>{
   loading.textContent='Could not load the valley. Reload the page to retry.';
   throw error;
 });
+installSurfaces(await surfacesReady);
 scene.background=new T.Color(0xffcd91);scene.fog=new T.FogExp2(0xf2b38e,.006);
 const fill=new T.HemisphereLight(0xa2ccfe,0x8b7897,.91);scene.add(fill);const sun=new T.DirectionalLight(0xffce92,1.55);sun.position.set(-45,50,-20);scene.add(sun);
 let seed=45;function rand(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
 const bark=0x644435,wood=0x845b43;
 const blocks=[], cube=new T.BoxGeometry(), mats=new Map();
-function mesh(geo,color,x,y,z){if(!mats.has(color))mats.set(color,new T.MeshStandardMaterial({color,flatShading:true}));let m=new T.Mesh(geo,mats.get(color));m.position.set(x,y,z);scene.add(m);return m}
+function mesh(geo,color,x,y,z){
+  if(!mats.has(color)){
+    const material=new T.MeshStandardMaterial({color,flatShading:true});
+    material.userData.architecture=true;
+    mats.set(color,material);
+  }
+  const m=new T.Mesh(geo,mats.get(color));
+  m.position.set(x,y,z);
+  scene.add(m);
+  return m;
+}
 function box(x,y,z,w,h,d,c,solid=false){let m=mesh(cube,c,x,y,z);m.scale.set(w,h,d);if(solid)blocks.push([x,z,w/2+.3,d/2+.3]);return m}
 // The village occupies a shelf on the west face of the mountain.
 const villageOffset=-42;
-const descent=z=>T.MathUtils.smoothstep(-z,4,42);
-const rim=z=>-5.35-16*descent(z)+Math.min(1,descent(z)*5)*1.1*Math.sin(z*.19);
-const shelf=z=>-9*descent(z);
-function ground(x,z){
-  const outward=rim(z)-x;
-  if(outward<=0)return shelf(z)+Math.max(0,x-19)*.28;
-  const wall=Math.min(1,outward/6);
-  const talus=Math.min(1,Math.max(0,outward-6)/25);
-  return shelf(z)-wall*(31+2*Math.sin(z*.31)+1.25*Math.cos(x*.27+z*.48)*Math.max(0,1-outward/30))-talus*11+Math.max(0,outward-50)*.29;
-}
 function surface(points,col){let g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(points.flat(),3));g.computeVertexNormals();let m=new T.Mesh(g,new T.MeshBasicMaterial({color:col,side:T.DoubleSide}));scene.add(m);return m}
 const northRanges=[];
 for(let i=0;i<5;i++){let pts=[],z=-235+i*21,last;for(let x=-280;x<=280;x+=6){let h=29+19*Math.sin(x*.039+i)+10*Math.cos(x*.078+i*.6)+rand()*4+(4-i)*3;let p=[x,h,z];if(last)pts.push(last,p,[x,-5,z],last,[x,-5,z],[last[0],-5,z]);last=p}
@@ -60,29 +71,40 @@ for(let i=0;i<5;i++){let pts=[],z=-235+i*21,last;for(let x=-280;x<=280;x+=6){let
 }
 // Sample the rim explicitly so its rock face stays sharp around every bend.
 const turf=[], meadowSurfaces=[];
-const bands=[-145,-100,-75,-50,-35,-24,-15,-8,-6,-3,-1,0,2,6,12,18,22,26,30,34,38,44,52,65,80,150];
+const bands=[-145,-100,-75,-50,-30,-24,-15,-8,-6,-3,-1,0,2,6,12,18,22,26,30,34,38,44,52,65,80,150];
 const rockColors=['#758378','#758378','#899477','#72836c','#76806b','#807966','#91806c','#8e786b','#856f66','#9e8270','#a59076'];
-for(let band=0;band<bands.length-1;band++){
-  const pts=[];
-  for(let z=-124;z<122;z+=2){
-    const quad=[[band,z],[band+1,z],[band+1,z+2],[band,z+2]].map(([i,k])=>{
-      const x=rim(k)+bands[i];return [x,ground(x,k),k];
-    });
-    for(const i of [0,2,1,0,3,2])pts.push(quad[i]);
+// Batch adjacent bands into north/south strips. Keep the original triangles,
+// flat normals and world-space UVs at every boundary, including the cliff lip.
+for(let start=-128;start<122;start+=CELL){
+  const cliff=[],colors=[],meadow=[];
+  for(let band=0;band<bands.length-1;band++){
+    const tint=band<11?new T.Color(rockColors[band]):null;
+    const points=tint?cliff:meadow;
+    for(let z=Math.max(start,-124);z<Math.min(start+CELL,122);z+=2){
+      const quad=[[band,z],[band+1,z],[band+1,z+2],[band,z+2]].map(([i,k])=>{
+        const x=rim(k)+bands[i];return [x,ground(x,k),k];
+      });
+      for(const i of [0,2,1,0,3,2]){
+        points.push(quad[i]);
+        if(tint)colors.push(tint.r,tint.g,tint.b);
+      }
+    }
   }
-  const terrain=surface(pts,rockColors[band]||'#aa996a');
-  terrain.material=new T.MeshLambertMaterial({side:T.DoubleSide,color:terrain.material.color});
-  if(band>=11){turf.push(terrain.material);meadowSurfaces.push(terrain);}
+  const wall=surface(cliff,0xffffff);
+  wall.geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  landscape(wall).vertexColors=true;
+  const terrain=surface(meadow,'#aa996a');
+  landscape(terrain);
+  dapple(terrain.material);
+  turf.push(terrain.material);
+  meadowSurfaces.push(terrain);
 }
 // The river far below makes the height legible from the railing.
-const water=[];
-for(let z=-118;z<115;z+=2){
-  const quad=[[0,z],[1,z],[1,z+2],[0,z+2]].map(([side,k])=>{
-    const x=rim(k)-41+3*Math.sin(k*.09)+side*6.4;return [x,ground(x,k)+.24,k];
-  });
-  for(const i of [0,1,2,0,2,3])water.push(quad[i]);
+const riverPoints=[];
+for(let z=-118;z<=116;z+=2){
+  riverPoints.push(new T.Vector3(rim(z)-38+2.5*Math.sin(z*.09),-46.81,z));
 }
-surface(water,'#38b4bd');
+const river=addChannel(scene,riverPoints,3.35);
 for(let z=-89;z<=21;z+=3){
   const ax=rim(z)+.65,bx=rim(z+3)+.65,ay=shelf(z),by=shelf(z+3);
   box(ax,ay+.52,z,.15,1.04,.15,bark);
@@ -90,8 +112,19 @@ for(let z=-89;z<=21;z+=3){
   const beam=box((ax+bx)/2,(ay+by)/2+.92,z+1.5,.12,.13,start.distanceTo(end),wood);
   beam.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),end.sub(start).normalize());
 }
-const path=z=>z<-42?4*Math.sin(-(z+42)*.076):6*Math.sin(-z*Math.PI/42)**2;
-let road=[];for(let z=-90;z<2;z++){let corners=[[path(z)-2.5,z],[path(z)+2.5,z],[path(z+1)+2.5,z+1],[path(z+1)-2.5,z+1]].map(([x,z])=>[x,ground(x,z)+.035,z]);for(let i of [0,1,2,0,2,3])road.push(corners[i])}const lane=surface(road,'#c6ae88');lane.material=new T.MeshLambertMaterial({color:0xc6ae88,side:T.DoubleSide});
+function laneSegment(from,to,pattern){
+  const road=[];
+  for(let z=from;z<to;z++){
+    const corners=[[path(z)-2.5,z],[path(z)+2.5,z],[path(z+1)+2.5,z+1],[path(z+1)-2.5,z+1]];
+    const points=corners.map(([x,z])=>[x,ground(x,z)+.035,z]);
+    for(const i of [0,1,2,0,2,3])road.push(points[i]);
+  }
+  const segment=surface(road,'#c6ae88');
+  landscape(segment,pattern);
+  return segment;
+}
+const villageLane=laneSegment(-90,-42,true);
+const lane=laneSegment(-42,2,'flagstone');
 const shopShells=new T.Group();
 scene.add(shopShells);
 function house(x,z,w,d,c){
@@ -124,7 +157,7 @@ function house(x,z,w,d,c){
 }
 const houses=[[-8,-10,6,5,0xccac83],[12,-16,7,5,0xe2c9a1],[-9,-28,6,6,0xba926c],[8,-39,5,6,0xe6c59b],[-14,-42,7,5,0xbb926e]];
 for(const [x,z,w,d,c] of houses)house(x,z+villageOffset,w,d,c);
-batchArchitecture(shopShells,cube);
+
 // Open-front timber café with rear-east garden doorway.
 box(0,.04,6,9,.14,9,wood);
 box(0,2.2,10.5,9,4.4,.25,0xc1a17d,true);
@@ -165,13 +198,69 @@ for(let i=0;i<branch.count;i++){
 cone.computeVertexNormals();
 const roadCurve=buildRoadLoop(ground);
 const loopPtsEarly=roadCurve.getSpacedPoints(120);
-const foliage=[],trunks=[];for(let i=0;i<950;i++){let x=(rand()-.5)*170,z=22-rand()*137;if((x<rim(z)&&x>rim(z)-35)||Math.abs(x)<19&&z>-58||Math.abs(x-path(z))<4||distToRoadLoop(loopPtsEarly,x,z)<4.2||(x>4&&x<15&&z>0&&z<11)||(x>19&&x<32&&z>-33&&z<-19)||(x>23&&x<34&&z>-10&&z<2)||(x>-22&&x<-4&&z>-75&&z<-60)||blocks.some(([bx,bz,w,d])=>Math.abs(x-bx)<w+1&&Math.abs(z-bz)<d+1)||Math.abs(x-rim(z)+39)<6)continue;let y=ground(x,z)+mountainRise(x,z),h=3+rand()*7;
+const bankStones=[], riverSpace=poissonFilter(1.32);
+const foliage=[],trunks=[];
+for(const [i,p] of riverPoints.entries()){
+  for(const side of [-1,1]){
+    const r=.42+.32*Math.sin(i*27+side*3.8);
+    bankStones.push([p.x+side*(3.4+r*.5),p.y-.15,p.z,r*1.6,r,r*1.8,i%3?0x928575:0x666963]);
+    const x=p.x+side*(6+2*Math.sin(i*43)),z=p.z+Math.sin(i*13);
+    if(!riverSpace(x,z))continue;
+    const y=ground(x,z),h=4+2*Math.sin(i*3.72+side);
+    trunks.push([x,y+h*.25,z,.2,h*.5,.2]);
+    for(let j=0;j<4;j++)foliage.push([x,y+h*(.4+j*.164),z,h*(.26-j*.046),h*.46,h*(.26-j*.046),[0x213e38,0x31544a,0x44705b,0x688453][j]]);
+  }
+}
+batch(new T.IcosahedronGeometry(1,0),bankStones,0xffffff);
+for(let i=0;i<950;i++){let x=(rand()-.5)*170,z=22-rand()*137;if((x<rim(z)&&x>rim(z)-35)||Math.abs(x)<19&&z>-58||Math.abs(x-path(z))<4||distToRoadLoop(loopPtsEarly,x,z)<4.2||(x>4&&x<15&&z>0&&z<11)||(x>19&&x<32&&z>-33&&z<-19)||(x>23&&x<34&&z>-10&&z<2)||(x>-22&&x<-4&&z>-75&&z<-60)||blocks.some(([bx,bz,w,d])=>Math.abs(x-bx)<w+1&&Math.abs(z-bz)<d+1)||Math.abs(x-rim(z)+39)<6)continue;let y=ground(x,z)+mountainRise(x,z),h=3+rand()*7;
   // Keep the random sequence stable, but clear the extension paths and vistas.
   if((z<-73&&z>-80&&x<-10&&x>-24)||
     (z<-89&&z>-98&&x>-20&&x<17)||
     (z<-70&&Math.abs(x+2.5)<3.9))continue;
   trunks.push([x,y+h*.25,z,.24,h*.5,.24]);for(let j=0;j<3;j++)foliage.push([x,y+h*(.42+j*.19),z,h*(.22-j*.042),h*.52,h*(.22-j*.042),[0x293f42,0x38524b,0x59694d][j]])}
-function batch(g,rows,c){let m=new T.InstancedMesh(g,new T.MeshStandardMaterial({color:c,flatShading:true}),rows.length),o=new T.Object3D();rows.forEach(([x,y,z,w,h,d,color],i)=>{o.position.set(x,y,z);o.scale.set(w,h,d);o.updateMatrix();m.setMatrixAt(i,o.matrix);if(color)m.setColorAt(i,new T.Color(color))});m.computeBoundingSphere();m.frustumCulled=true;scene.add(m);return m}batch(new T.ConeGeometry(1,1,6),foliage,0xffffff).renderOrder=4;batch(cube,trunks,bark);
+function batch(geometry,rows,color,span=Infinity,seasonal=false){
+  const material=new T.MeshStandardMaterial({color,flatShading:true});
+  const cells=new Map(),stamp=new T.Object3D(),tint=new T.Color();
+  for(const [index,row] of rows.entries()){
+    const key=Math.floor(row[0]/span)*65536+Math.floor(row[2]/span);
+    if(!cells.has(key))cells.set(key,[]);
+    cells.get(key).push(index);
+  }
+  const parts=[];
+  for(const cell of cells.values()){
+    const mesh=new T.InstancedMesh(geometry,material,cell.length);
+    if(seasonal)mesh.userData.sourceIndices=cell;
+    cell.forEach((index,i)=>{
+      const [x,y,z,w,h,d,c]=rows[index];
+      stamp.position.set(x,y,z);
+      stamp.scale.set(w,h,d);
+      stamp.updateMatrix();
+      mesh.setMatrixAt(i,stamp.matrix);
+      if(c!==undefined)mesh.setColorAt(i,tint.set(c));
+    });
+    mesh.computeBoundingSphere();
+    scene.add(mesh);
+    parts.push(mesh);
+  }
+  rows.length=0;
+  return {material,parts};
+}
+// A dark treeline closes the clearing behind the café, beyond the walkable
+// garden. This uses its own deterministic sequence to preserve saved routes.
+const spaced=poissonFilter(2.15);
+for(let i=0;i<680;i++){
+  const x=-4+((i*137.508)%51),z=22.8+((i*37.17)%43);
+  if(!spaced(x,z))continue;
+  const h=9+3.1*Math.sin(i*21)+1.8*Math.cos(i*42.5), y=ground(x,z);
+  trunks.push([x,y+h*.27,z,.26,h*.54,.26]);
+  for(let j=0;j<4;j++) {
+    const r=h*(.24-j*.043);
+    foliage.push([x,y+h*(.4+j*.167),z,r,h*.46,r,[0x244643,0x2c5953,0x477663,0x69935a][j]]);
+  }
+}
+const forest=batch(new T.ConeGeometry(1,1,8),foliage,0xffffff,CELL);
+for(const part of forest.parts)part.renderOrder=4;
+batch(cube,trunks,bark);
 for(let i=0;i<8;i++){let z=-45-i*6,x=path(z)-4.1,y=ground(x,z);box(x,y+3,z,.19,6,.19,bark);box(x,y+5.7,z,1.6,.18,.17,bark);if(i<7){let nz=z-6,nx=path(nz)-4.1;let line=new T.CatmullRomCurve3([new T.Vector3(x,y+5.8,z),new T.Vector3((x+nx)/2,y+5.35,z-3),new T.Vector3(nx,ground(nx,nz)+5.8,nz)]);mesh(new T.TubeGeometry(line,8,.027,3,false),0x493f39,0,0,0)}}
 // Shop lettering is painted onto physical signs and cloth.
 function lettering(label,x,y,z,w,h,bg,ink){
@@ -260,12 +349,12 @@ for(let i=0;i<84;i++){
   }
 }
 batch(cube,stems,bark);
-const cliffCedars=batch(cone,boughs,0xffffff);
-cliffCedars.renderOrder=3;
-const snow=batch(cone,caps,0xffffff);
+const cliffCedars=batch(cone,boughs,0xffffff,CELL);
+for(const part of cliffCedars.parts)part.renderOrder=3;
+const snow=batch(cone,caps,0xffffff).parts[0];
 
 const skyTime={value:0},lightning={value:0},overcast={value:0},starlight={value:0},daylight={value:0},sunset={value:0},spring={value:0};
-const sky=new T.Mesh(new T.SphereGeometry(285,40,24),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{daylight,sunset,spring,starlight,overcast,skyTime,lightning},vertexShader:'varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`uniform float daylight,sunset,spring,starlight,overcast,skyTime,lightning;varying vec3 dir;void main(){vec3 n=normalize(dir);float t=smoothstep(-.02,.8,n.y);vec3 c=mix(vec3(.23,.36,.63),vec3(.016,.043,.134),t);float d=distance(n,normalize(vec3(-1.,.204,-.17)));c+=vec3(.12,.09,.045)*exp(-d*7.);c=mix(c,vec3(.83,.95,1.),1.-smoothstep(.079,.082,d));vec3 day=mix(vec3(.93,1.18,1.08),vec3(.018,.75,.89),smoothstep(0.,.66,n.y));
+const sky=new T.Mesh(new T.SphereGeometry(285,40,24),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,uniforms:{daylight,sunset,spring,starlight,overcast,skyTime,lightning},vertexShader:'varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`uniform float daylight,sunset,spring,starlight,overcast,skyTime,lightning;varying vec3 dir;void main(){vec3 n=normalize(dir);float t=smoothstep(-.02,.8,n.y);vec3 c=mix(vec3(.23,.36,.63),vec3(.016,.043,.134),t);float d=distance(n,normalize(vec3(-1.,.204,-.17)));c+=vec3(.12,.09,.045)*exp(-d*7.);c=mix(c,vec3(.83,.95,1.),1.-smoothstep(.079,.082,d));vec3 day=mix(vec3(1.12,1.07,.99),vec3(.24,.56,.82),smoothstep(0.,.66,n.y));
 day=mix(day,mix(vec3(1.06,.82,.84),vec3(.29,.71,.99),smoothstep(0.,.6,n.y)),spring);
 float clouds=sin(n.x*21.+skyTime*.024)+.55*cos(n.y*36.+n.z*14.)+.33*cos(n.x*47.+n.y*26.);
 day=mix(day,vec3(1.5,1.48,1.28),smoothstep(.72,1.34,clouds)*(1.-smoothstep(.26,.65,n.y)));
@@ -285,8 +374,8 @@ if(starlight>0.){
   nightSky+=vec3(.26,.4,.65)*exp(-d*9.)+vec3(.85,.9,1.)*(1.-smoothstep(.034,.038,d));
   skyColor=mix(skyColor,nightSky+sparkle*smoothstep(.02,.25,n.y),starlight);
 }
-vec3 lowCloud=mix(vec3(.32,.45,.57),vec3(.07,.115,.215),1.-daylight);
-skyColor=mix(skyColor,lowCloud*(.9+.08*clouds),overcast*.75);
+vec3 lowCloud=mix(vec3(.39,.425,.46),vec3(.07,.115,.215),1.-daylight);
+skyColor=mix(skyColor,lowCloud*(.9+.08*clouds),overcast*.95);
 float phase=mod(skyTime+19.,83.);
 if(starlight>0.&&phase<1.35){
   vec2 p=n.zy-vec2(-.62+phase*.41,.56-phase*.21);
@@ -294,7 +383,10 @@ if(starlight>0.&&phase<1.35){
   skyColor+=trail*starlight*sin(phase*2.327)*smoothstep(.52,.8,-n.x)*(1.-overcast);
 }
 skyColor+=lightning*exp(-distance(n,normalize(vec3(-1.,.14,.21)))*2.5);
-gl_FragColor=vec4(skyColor,1.);}`}));
+gl_FragColor=vec4(skyColor,1.);
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+}`}));
 sky.renderOrder=20;
 scene.add(sky);
 
@@ -329,6 +421,7 @@ for(let k=0;k<110;k++){
   if(x<rim(z)+1||blocks.some(([bx,bz,w,d])=>Math.abs(x-bx)<w+2&&Math.abs(z-bz)<d+2)||z>-9&&Math.abs(x)<7)continue;
   const y=ground(x,z),h=3+rand()*3,shade=[0xac744b,0xaf8654,0x989457,0x85905b][k%4];
   if(Math.abs(x-path(z))<9 || (x<-12 && x>-20 && z<-69 && z>-80))continue;
+  if(z> -68&&z< -61&&x> -19&&x<3)continue; // Clear the creek, fishing pier and bridge sightline.
   limbs.push([x,y+h*.45,z,.27,h*.9,.27]);
   for(let n=0;n<5;n++){let a=n*2.4;crowns.push([x+Math.cos(a),y+h+n*.14,z+Math.sin(a),1.65,1.25,1.52,shade]);}
 }
@@ -337,7 +430,7 @@ for(let k=0;k<450;k++){
   if(x<rim(z)+.7||z>-3.4)continue;
   flowers.push([x,ground(x,z)+.046,z,.061,.055,.061,[0xf5d994,0xd1ad8c,0xe5cdac][k%3]]);
 }
-batch(cube,limbs,bark);const canopy=batch(new T.IcosahedronGeometry(1,1),crowns,0xffffff);
+batch(cube,limbs,bark);const canopy=batch(new T.IcosahedronGeometry(1,1),crowns,0xffffff,CELL,true);
 batch(new T.IcosahedronGeometry(1,0),flowers,0xffffff);
 let x=gs.player.x,z=gs.player.z,yaw=gs.player.yaw,pitch=gs.player.pitch,last=performance.now(),drag=false;
 let playerFloor=gs.player.floor||'upstairs';
@@ -366,7 +459,7 @@ const [grain,normalMap,roughnessMap]=timberMaps();
 for(const c of [wood,bark]){
   Object.assign(mats.get(c),{map:grain,normalMap,roughnessMap,roughness:.94});
 }
-const floor=new T.Mesh(new T.PlaneGeometry(8.75,8.86),new T.MeshLambertMaterial({
+const floor=new T.Mesh(new T.PlaneGeometry(8.75,8.86),new T.MeshStandardMaterial({roughnessMap,
   color:0xf6be8e,map:models.color,aoMap:cafeFloorAO(8.75,8.86,6),
   normalMap:models.normal,normalScale:new T.Vector2(.31,.31)
 }));
@@ -392,7 +485,7 @@ for(const [lx,lz] of [[-2.1,3.1],[-2.43,8.65],[2.3,3.2]]){
   streamer.registerLight('cafe',light,true);
 }
 // The café sits on a timber foundation with a small railed viewing porch.
-const deck=new T.MeshLambertMaterial({map:grain,color:0x895336});
+const deck=new T.MeshStandardMaterial({map:grain,normalMap,roughnessMap,color:0x895336});
 for(let i=0;i<14;i++)box(0,.027,1.42-i*.345,9,.09,.338,wood).material=deck;
 for(const side of [-1,1]){
   box(side*4.24,2,.02,.24,4,.24,bark,true);
@@ -558,14 +651,17 @@ for(const detail of villageDetail){
   detail.castShadow=detail.receiveShadow=detail.material.isMeshStandardMaterial===true;
   shops.add(detail);
 }
+batchArchitecture(shopShells,cube);
 batchArchitecture(shops,cube);
 streamer.registerGroup('village',shops);
 scene.add(shops);
 batchArchitecture(scene,cube);
 const home=buildHome({scene,box,ground,state:gs,streamer});
-const residentsExt=buildResidents({scene,box,ground,camera,houses,villageOffset,state:gs,streamer});
-const valleyExt=buildValleyExt({scene,box,lettering,ground,state:gs,streamer,cube});
+const residentsExt=buildResidents({scene,box,cube,ground,camera,houses,villageOffset,state:gs,streamer});
+const valleyExt=buildValleyExt({scene,box,lettering,ground,state:gs,streamer,cube,creek:world.creekMesh});
 const updateFurnishings=createFurnishings(scene,blocks,ground,streamer,(id,group)=>{
+  needsRedraw=true;
+  finishSurfaces(group);
   if(id==='cafe') cafeFallback.visible=false;
   if(id==='shrine') valleyExt.shrineFallback.visible=false;
   if(id==='baths'){
@@ -602,25 +698,38 @@ function displayPhotos(){
   return slots.map(idx=>pool[idx]||null);
 }
 world.updatePhotos(displayPhotos());
-const garden=plantSeasons(scene,scenery,ground,blocks,[...meadowSurfaces,lane,world.loopRoadMesh]);
+const garden=plantSeasons(scene,scenery,ground,blocks,[...meadowSurfaces,lane,villageLane,world.loopRoadMesh]);
 const precipitation=weather(scene,camera,ground);
 const atmosphere=valleyAir(scene,ridges,ground,houses.map(([x,z,w])=>[x,z+villageOffset,w]));
 for(const object of scene.children){
-  if(!object.isMesh||object===sky)continue;
+  if(!object.isMesh||object===sky||object.isReflector||object.material.userData?.forest)continue;
   object.receiveShadow=true;
   // Skip shadow-casting on massive instanced batches (foliage, rocks, roof tiles, snow) to prevent shadow-pass stutters.
   const hugeInstance=object.isInstancedMesh&&object.count>120;
   object.castShadow=!hugeInstance&&!!object.material.isMeshStandardMaterial&&object.geometry.type!=='BufferGeometry';
 }
-// Thin foliage transmits sunlight and catches a rim at glancing angles.
-canopy.material.onBeforeCompile=shader=>{
-  shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-    float fresnel=pow(1.-max(dot(normal,normalize(vViewPosition)),0.),3.);
-    vec3 lightDir=normalize(mat3(viewMatrix)*vec3(-26.,14.,-12.));
-    float throughLeaf=pow(max(dot(-lightDir,normalize(vViewPosition)),0.),3.);
-    outgoingLight+=diffuseColor.rgb*vec3(1.,.78,.39)*(.6*fresnel+.9*throughLeaf);
-    #include <opaque_fragment>`);
-};
+for(const trees of [forest,canopy,cliffCedars]){
+  backlight(trees.material);
+  for(const mesh of trees.parts)mesh.castShadow=true;
+}
+finishSurfaces(scene);
+// The optional first adaptive step only changes far cells. Test the nearest
+// possible edge of each batch so a large tree by the player never switches.
+const distantFir=new T.ConeGeometry(1,1,4);
+const distantCrown=new T.IcosahedronGeometry(1,0);
+const lodTrees=[forest,cliffCedars,canopy].flatMap(trees=>trees.parts.map(part=>({
+  part,full:part.geometry,far:trees===canopy?distantCrown:distantFir
+})));
+let usingTreeLod=false;
+function updateTreeDetail(x,z){
+  if(!quality.level&&!usingTreeLod)return;
+  usingTreeLod=quality.level>0;
+  for(const {part,full,far} of lodTrees){
+    const {center,radius}=part.boundingSphere;
+    const limit=radius+(part.geometry===far?64:76);
+    part.geometry=quality.level&&(x-center.x)**2+(z-center.z)**2>limit*limit?far:full;
+  }
+}
 const seasons=[
   ['Autumn',0xc98843,0x97914d,0xffcf99,0xe8ac85],
   ['Winter',0xdddfea,0xe6edf3,0xffefdc,0x88acca],
@@ -650,7 +759,7 @@ function saveClock(){
   persist();
   savedAt=seasonSeconds;
 }
-const _c1=new T.Color(),_c2=new T.Color(),_tint=new T.Color(),_roadC1=new T.Color(),_roadC2=new T.Color(),_blueSun=new T.Color(0x648cff),_fogGolden=new T.Color(0x827654),_fogDay=new T.Color(0x89d2d6),_fogDusk=new T.Color(0x405986);
+const _c1=new T.Color(),_c2=new T.Color(),_tint=new T.Color(),_roadC1=new T.Color(),_roadC2=new T.Color(),_blueSun=new T.Color(0x648cff),_fogGolden=new T.Color(0x827654),_fogDay=new T.Color(0xd6dedb),_fogDusk=new T.Color(0x405986);
 function paintColors(){
   const mix=T.MathUtils.smoothstep(seasonSeconds,seasonDuration-45,seasonDuration);
   const next=seasons[(current+1)%4];
@@ -661,11 +770,14 @@ function paintColors(){
   const roadColor=i=>i===1?0xc0cad7:i===2?0xe1af88:i===3?0xb8905c:0xce995e;
   _roadC1.set(roadColor(current)).lerp(_roadC2.set(roadColor((current+1)%4)),mix);
   lane.material.color.copy(_roadC1);
+  villageLane.material.color.copy(_roadC1);
   world.setRoadColor(_roadC1.getHex());
-  for(let i=0;i<crowns.length;i++){
-    canopy.setColorAt(i,_c2.copy(leaves).multiplyScalar(.7+(i%9)*.06));
+  for(const part of canopy.parts){
+    part.userData.sourceIndices.forEach((index,i)=>{
+      part.setColorAt(i,_c2.copy(leaves).multiplyScalar(.7+(index%9)*.06));
+    });
+    part.instanceColor.needsUpdate=true;
   }
-  canopy.instanceColor.needsUpdate=true;
 }
 
 // Sample the sky separately from heavier tree buffers and café dialogue.
@@ -685,8 +797,8 @@ function refreshSky(){
   sun.color.set(seasons[current][3]).lerp(_c2.set(next[3]),mix).lerp(_blueSun,.86*(1-d)).lerp(_c1.set(0xffac5b),w);
   scene.fog.color.set(seasons[current][4]).lerp(_c2.set(next[4]),mix)
     .lerp(_fogDay,current===2?.52:.76).lerp(_fogDusk,1-d).lerp(_fogGolden,w).lerp(_c1.set(0x18294b),n);
-  scene.fog.density=.006+.005*d+.015*mist+.005*cloud+.004*storm;
-  scene.fog.color.lerp(_c1.set(0x7891a5),cloud*.38*d);
+  scene.fog.density=.005+.006*d+.013*mist+.009*cloud+.009*storm;
+  scene.fog.color.lerp(_c1.set(0x8a9398),cloud*.88*d);
   for(const {material,base} of northRanges){
     material.color.copy(base).lerp(_c1.set(0x2d4e77),.58*(1-d)).multiplyScalar(1-.73*n);
   }
@@ -699,14 +811,12 @@ function refreshSky(){
   }
   fill.color.set(0xa2ccfe).lerp(_c1.set(current===2?0xffe1ed:current===3?0xb5edd6:0xa2ccfe),d).lerp(_c1.set(0xffdfbf),w);
   fill.groundColor.set(0x8b7897).lerp(_c1.set(0x967366),w);
-  if(Math.abs(sun.position.y-(14-7.6*w))>.03){
-    sun.position.y=14-7.6*w;
-    sun.position.z=sun.target.position.z-12+7*w;
-    renderer.shadowMap.needsUpdate=true;
-  }
-  fill.intensity=.91+1.14*d-.92*w-.32*n;
+  fill.intensity=(.91+1.14*d-.92*w-.32*n)*(1-.37*cloud);
+  weatherLight.wetness.value=rain;
+  deck.roughness=.94-.48*rain;
   sun.intensity=(.86+2.44*d+1.35*w-.42*n)*(1-.68*cloud);
-  const lampsOn=1-.9*d+.53*w+.15*cloud;
+  weatherLight.sunPower.value=d*(1-.92*cloud);
+  const lampsOn=1-.9*d+.53*w+.86*cloud;
   mats.get(0x964629).emissiveIntensity=lampsOn;
   mats.get(0xd86b41).emissiveIntensity=lampsOn;
   porchLight.intensity=4+6*lampsOn;
@@ -774,7 +884,11 @@ function tickCalendar(dt){
   if(seasonSeconds>seasonDuration-45&&Math.floor(previous*4)!==Math.floor(seasonSeconds*4))paintColors();
   if(seasonSeconds-savedAt>=5)saveClock();
 }
-window.addEventListener('pagehide',()=>{saveClock();streamer.dispose();});
+window.addEventListener('pagehide',event=>{
+  saveClock();
+  if(!event.persisted){streamer.dispose();scenery.dispose();}
+});
+let previousDraw=0;
 let rafId=0,lastFrameAt=0,physAccum=0,prevSimX=x,prevSimZ=z,needsRedraw=true,firstFrameDone=false;
 let lastHelpTxt='',lastSpeedVal='',lastSpeedRot='',lastSpeedMeta='';
 const FIXED_DT=1/50; // Smooth 50Hz decoupled physics tick.
@@ -786,6 +900,7 @@ document.addEventListener('visibilitychange',()=>{
   keys.clear();
   audio.setSuspended(document.hidden);
   if(document.hidden){
+    previousDraw=0;
     if(rafId){cancelAnimationFrame(rafId);rafId=0;}
     saveClock();
   }else{
@@ -803,10 +918,10 @@ const lightSlots=Array.from({length:Math.min(lamps.length,9)},()=>new T.PointLig
 scene.add(...lightSlots);
 function assignLamps(lite) {
   const count=lite?3:lightSlots.length;
-  const position=camera.position;
+  const position=vista ? viewFocus : camera.position;
   for(const lamp of lamps){
     // Prefer lamps on this floor. A small bias keeps close competitors stable.
-    const otherFloor=(lamp.position.y>4)!==(playerFloor==='upstairs');
+    const otherFloor=!vista&&(lamp.position.y>4)!==(playerFloor==='upstairs');
     const cost=lamp.position.distanceToSquared(position)+(otherFloor?160:0);
     lamp.userData.distance=lamp.visible ? cost*(lamp.userData.selected ? .84 : 1) : Infinity;
   }
@@ -822,7 +937,55 @@ function assignLamps(lite) {
     slot.intensity=source.visible?source.intensity:0;
   }
 }
-const draw=lighting(renderer,scene,camera,sun,Boolean(gs.settings.macAirMode));
+const renderValley=lighting(renderer,scene,camera,sun,Boolean(gs.settings.macAirMode),[river,world.creekMesh]);
+// Fixed overlooks. Restore the player's camera after drawing so
+// following, seated views, saves and interaction distances stay local.
+const vistas=[null,
+  {name:'Café among the cedars',eye:[5,17,-23],aim:[0,3.7,4],fov:44},
+  {name:'Blue bridge creek',eye:[3,3,-61],aim:[-10,-7.5,-65],fov:48},
+  {name:'River gorge',eye:[-41,-31,13],aim:[-45,-45,-6],fov:48},
+];
+let vista=0;
+const eye=new T.Vector3(),viewFocus=new T.Vector3(),orientation=new T.Quaternion();
+function draw(){
+  const shot=vistas[vista],fov=camera.fov;
+  if(shot){
+    eye.copy(camera.position);
+    orientation.copy(camera.quaternion);
+    camera.position.set(...shot.eye);
+    camera.lookAt(...shot.aim);
+    camera.fov=shot.fov;
+    camera.updateProjectionMatrix();
+    sky.position.copy(camera.position);
+  }
+  renderValley(skyWeather.rain<.1,sunset.value,skyTime.value,shot?viewFocus:camera.position);
+  if(shot){
+    camera.position.copy(eye);
+    camera.quaternion.copy(orientation);
+    camera.fov=fov;
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    sky.position.copy(eye);
+  }
+}
+function setVista(index){
+  vista=index;
+  if(vista){
+    viewFocus.set(...vistas[vista].aim);
+    document.exitPointerLock?.();
+  }
+  keys.clear();
+  needsRedraw=true;
+  document.body.classList.toggle('vista',!!vista);
+  if(vista)guide.announce(vistas[vista].name+' · G changes view · K takes a photo · Esc returns',4);
+}
+document.querySelector('#vistaBtn').onclick=()=>{
+  if(!paused())cycleVista();
+};
+function cycleVista(){
+  if(riding||seated)guide.announce('Stand up or park first to view the valley.');
+  else setVista((vista+1)%vistas.length);
+}
 const move=await walker(blocks,playerFloor==='upstairs'?1.05:x,playerFloor==='upstairs'?6.74:z);
 let locationSince=0,zone=playerFloor==='upstairs'?'Upstairs Loft':'Last Bus Café';
 place.textContent=zone;
@@ -862,12 +1025,15 @@ function finishIntro(){
 function doReset(){
   if(seated)leaveSeat();
   gs=resetState();
+  quality.reset();
+  monitor.show(gs.settings.performancePanel);
   lightMode=gs.lightMode;
   current=gs.seasonIndex;
   seasonSeconds=0;
   x=gs.player.x;z=gs.player.z;yaw=gs.player.yaw;pitch=gs.player.pitch;
   prevSimX=x;prevSimZ=z;
   playerFloor='upstairs';
+  setVista(0);
   seated=false;riding=false;scooterSpeed=0;scooterSteer=0;
   document.body.classList.remove('resting');
   move.teleport(1.05,6.74);
@@ -887,7 +1053,7 @@ function doReset(){
   applyDpr();
   camera.fov=gs.settings.fov;camera.updateProjectionMatrix();
   document.body.classList.toggle('macAir',Boolean(gs.settings.macAirMode));
-  draw.setLite(Boolean(gs.settings.macAirMode));
+  renderValley.setLite(Boolean(gs.settings.macAirMode));
   streamer.setLite(Boolean(gs.settings.macAirMode));
   audio.setVolume(gs.settings.volume);audio.setMuted(gs.settings.muted);syncMuteLabel();
   paintSeason();
@@ -935,13 +1101,18 @@ guide=createGuide({
     if(patch.macAirMode!==undefined){
       const lite=Boolean(gs.settings.macAirMode);
       document.body.classList.toggle('macAir',lite);
-      draw.setLite(lite);
+      renderValley.setLite(lite);
       streamer.setLite(lite);
       trail.season(current,lite);
       needsRedraw=true;
     }
     if(patch.fov!==undefined){camera.fov=gs.settings.fov;camera.updateProjectionMatrix();needsRedraw=true;}
-    if(patch.dprCap!==undefined){applyDpr();renderer.setSize(innerWidth,innerHeight);needsRedraw=true;}
+    if(patch.performancePanel!==undefined){monitor.show(patch.performancePanel);needsRedraw=true;}
+    if(patch.dprCap!==undefined||patch.adaptiveQuality!==undefined||patch.fpsCap!==undefined){
+      quality.reset();
+      applyDpr();
+      needsRedraw=true;
+    }
     if(patch.volume!==undefined)audio.setVolume(gs.settings.volume);
     if(patch.musicVolume!==undefined)audio.setMix({music:gs.settings.musicVolume});
     if(patch.radioVolume!==undefined)audio.setMix({radio:gs.settings.radioVolume});
@@ -1075,14 +1246,14 @@ function takePhoto(film=false){
   flashEl.classList.remove('fade');
   requestAnimationFrame(()=>flashEl.classList.add('fade'));
   setTimeout(()=>{flashEl.hidden=true;flashEl.classList.remove('fade');},480);
-  draw(skyWeather.rain<.1,daylight.value,sunset.value);
+  draw();
   // Cap saved size independently of monitor DPI. Only store six film negatives.
   const canvas=document.createElement('canvas'),source=renderer.domElement;
   const scale=Math.min(1,(film?720:960)/Math.max(source.width,source.height));
   canvas.width=Math.max(1,Math.round(source.width*scale));
   canvas.height=Math.max(1,Math.round(source.height*scale));
   canvas.getContext('2d').drawImage(source,0,0,canvas.width,canvas.height);
-  const caption=zone==='Cedar ridge'?'View from Cedar Ridge':zone;
+  const caption=vistas[vista]?.name||(zone==='Cedar ridge'?'View from Cedar Ridge':zone);
   const shot={id:Date.now(),day:gs.day,caption,dataUrl:canvas.toDataURL('image/jpeg',.68)};
   if(film){
     gs.worldExt.filmShots+=1;
@@ -1154,6 +1325,7 @@ function getInteractable(){
       prompt:'E  ·  Park & dismount scooter       B  ·  Bell       WASD  ·  Ride',
       action:()=>{
         riding=false;scooterSpeed=0;scooterSteer=0;
+        world.updateScooter(gs.scooter);
         const offX=gs.scooter.x-Math.cos(gs.scooter.yaw)*1.15;
         const offZ=gs.scooter.z+Math.sin(gs.scooter.yaw)*1.15;
         x=T.MathUtils.clamp(offX,rim(offZ)+1.1,41);z=offZ;
@@ -1602,6 +1774,13 @@ function rest(id='window'){
 
 onkeydown=e=>{
   if(e.repeat)return;
+  if(e.code==='F3'){
+    e.preventDefault();
+    const check=document.getElementById('perfCheck');
+    check.checked=!gs.settings.performancePanel;
+    check.onchange();
+    return;
+  }
   audio.unlock();
   if(introOpen){
     if(e.code==='Enter'||e.code==='Space')finishIntro();
@@ -1614,6 +1793,7 @@ onkeydown=e=>{
     if(guide.paperOpen){e.preventDefault();guide.close();return;}
     if(guide.boardOpen){e.preventDefault();document.getElementById('board').close();return;}
     if(guide.pauseOpen){e.preventDefault();guide.closePause();return;}
+    if(vista){e.preventDefault();setVista(0);return;}
     if(!document.pointerLockElement){e.preventDefault();guide.openPause();}
     return;
   }
@@ -1626,6 +1806,11 @@ onkeydown=e=>{
   if(e.code==='Enter'&&guide.paperOpen&&!document.activeElement?.closest('button,[role="button"]')){guide.close();return;}
   if(e.code==='KeyV'){audio.toggleMute();gs.settings.muted=audio.muted;syncMuteLabel();guide.announce(audio.muted?'Sound muted':'Sound restored',2.2);persist();return;}
   if(paused())return;
+  if(e.code==='KeyG'){
+    cycleVista();
+    return;
+  }
+  if(vista&&!['KeyC','KeyT','KeyH','KeyK'].includes(e.code))return;
   if(e.code==='KeyR'&&seated)relax(!relaxing);
   if(e.code==='KeyL'&&!seated){
     const inter=getInteractable();
@@ -1649,11 +1834,11 @@ onkeydown=e=>{
 };
 onkeyup=e=>keys.delete(e.code);
 onblur=()=>keys.clear();
-renderer.domElement.onclick=()=>{audio.unlock();if(!paused())renderer.domElement.requestPointerLock?.()?.catch?.(()=>{})};
+renderer.domElement.onclick=()=>{audio.unlock();if(!vista&&!paused())renderer.domElement.requestPointerLock?.()?.catch?.(()=>{})};
 renderer.domElement.onmousedown=()=>{if(!paused())drag=true;};
 onmouseup=()=>drag=false;
 onmousemove=e=>{
-  if(!paused()&&(document.pointerLockElement||drag)){
+  if(!vista&&!paused()&&(document.pointerLockElement||drag)){
     relaxEase=false;
     const sens=gs.settings.sensitivity||1.0;
     yaw-=e.movementX*.002*sens;
@@ -1706,10 +1891,7 @@ function stepSimulation(dt,time){
     const f=+keys.has('KeyW')-+keys.has('KeyS');
     const s=+keys.has('KeyD')-+keys.has('KeyA');
     if(riding){
-      const accel=f>0?7.5:f<0?-9.0:0;
-      scooterSpeed+=accel*dt;
-      if(f===0)scooterSpeed*=Math.exp(-2.8*dt);
-      scooterSpeed=T.MathUtils.clamp(scooterSpeed,-3.5,11.0);
+      scooterSpeed=drive(scooterSpeed,f,dt,skyWeather.rain);
       scooterSteer=T.MathUtils.damp(scooterSteer,-s,8,dt);
       if(Math.abs(scooterSpeed)>0.15){
         gs.scooter.yaw+=scooterSteer*dt*1.65*(scooterSpeed>=0?1:-1);
@@ -1728,8 +1910,9 @@ function stepSimulation(dt,time){
         scooterSpeed*=0.1;
       }
       x=gs.scooter.x;z=gs.scooter.z;
-      yaw=T.MathUtils.damp(yaw,gs.scooter.yaw+Math.PI,0.8,dt);
-      world.updateScooter(gs.scooter,scooterSpeed,scooterSteer);
+      const turn=gs.scooter.yaw+Math.PI-yaw;
+      yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-.8*dt));
+      world.updateScooter(gs.scooter,scooterSpeed,scooterSteer,dt);
     }else if(!seated){
       const speed=dt*3.8/Math.max(1,Math.hypot(f,s));
       const dx=(s*Math.cos(yaw)-f*Math.sin(yaw))*speed;
@@ -1756,7 +1939,8 @@ function stepSimulation(dt,time){
   valleyExt.update(time,dt,gs,starlight.value);
   eventsExt.update(time,gs,starlight.value);
   dog.update(camera.position,time,dt,world.getBasketWorldPos(),gs.scooter.yaw);
-  streamer.update(x,z,playerFloor,time);
+  if(vista)streamer.update(viewFocus.x,viewFocus.z,'downstairs',time);
+  else streamer.update(x,z,playerFloor,time);
 }
 
 function render(now){
@@ -1770,8 +1954,9 @@ function render(now){
     scheduleFrame();
     return;
   }
-  // MacBook Air Mode freezes 3D redraws while dialogs/intro sit on screen (drops GPU load to ~0%).
-  if(lite&&firstFrameDone&&paused()&&!needsRedraw){
+  // Finish nearby work before freezing a paused scene in either preset.
+  if(firstFrameDone&&paused()&&!needsRedraw&&!scenery.busy){
+    previousDraw=0;
     last=now;
     lastFrameAt=now;
     scheduleFrame();
@@ -1779,10 +1964,17 @@ function render(now){
   }
   needsRedraw=false;
   firstFrameDone=true;
+  const frameMs=previousDraw&&!paused()?now-previousDraw:0;
+  previousDraw=paused()?0:now;
+  if(gs.settings.adaptiveQuality){
+    const scale=quality.scale;
+    quality.sample(frameMs,fpsCap);
+    if(quality.scale!==scale)applyDpr();
+  }
   const rawElapsed=paused()?0:Math.min(0.08,Math.max(0,(now-last)/1000));
   last=now;
-  lastFrameAt=lastFrameAt?lastFrameAt+Math.floor((now-lastFrameAt)/interval)*interval:now;
-  if(now-lastFrameAt>interval*2)lastFrameAt=now;
+  // Apply the same tolerance as the gate above, including on 120 Hz displays.
+  lastFrameAt=lastFrameAt?lastFrameAt+Math.floor((now-lastFrameAt+2)/interval)*interval:now;
   const time=now*.001;
 
   // Smooth mouse/arrow look runs every rendered frame.
@@ -1842,8 +2034,12 @@ function render(now){
   lightning.value=gs.settings.flashes&&current===3&&pulse<1.5
     ? skyWeather.storm*.34*Math.sin(pulse*Math.PI/1.5)**2 : 0;
   atmosphere(time,camera,skyWeather);
-  trail.update(rx,rz,time,skyWeather);
-  updateFurnishings(rx,rz,time);
+  const focusX=vista?viewFocus.x:rx,focusZ=vista?viewFocus.z:rz;
+  const velocityScale=vista||paused()||seated?0:1/FIXED_DT;
+  const vx=(x-prevSimX)*velocityScale,vz=(z-prevSimZ)*velocityScale;
+  updateTreeDetail(focusX,focusZ);
+  trail.update(focusX,focusZ,time,skyWeather,vx,vz);
+  updateFurnishings(focusX,focusZ,time,vx,vz);
   garden.animate(rawElapsed);
   precipitation(time,skyWeather.snow>0,skyWeather.rain+skyWeather.snow,lite);
 
@@ -1890,7 +2086,9 @@ function render(now){
   guide.update({x:rx,z:rz,yaw,seasonIndex:current,seasonSeconds,lightMode,zone,game:gs,busPos},rawElapsed);
   lightLane();
   assignLamps(lite);
-  draw(skyWeather.rain<.1,daylight.value,sunset.value);
+  monitor.begin();
+  draw();
+  monitor.end(frameMs,quality.level);
   scheduleFrame();
 }
 onresize=()=>{
@@ -1909,6 +2107,8 @@ requestAnimationFrame(now=>{
   setTimeout(()=>loading.remove(),480);
   // Lazy-load non-essential downstairs props after the first frame is painted.
   loadDeferredModels(renderer,(name,gltf)=>{
+    needsRedraw=true;
+    finishSurfaces(gltf.scene);
     if(name==='lantern'){
       placeModel(scene,gltf.scene,-2.28,1.005,3.05,.62);
     }else if(name==='rice-ball'){

@@ -226,6 +226,8 @@ export function defaultState() {
       musicVolume: 0.45,
       radioVolume: 0.55,
       ambienceVolume: 0.85,
+      adaptiveQuality: false,
+      performancePanel: false,
       macAirMode: true, // fanless MacBook Air M2 cool & smooth profile
       fpsCap: 60,       // silky 60 FPS (caps 120Hz ProMotion; 30 FPS optional in Pause)
       dprCap: 1.0,      // 1.0× in MacBook Air Mode (1.5× in Full)

@@ -18,6 +18,8 @@ The [v2 plan](v2.md) follows the first year after leaving Tokyo. The game contin
 
 ## Controls & UI
 
+- Press `G` or click Vista while standing to cycle through the café, blue bridge and river gorge overlooks. Press `Esc` to return. The player and puppy stay in the world. `K` and `Shift+K` can capture any vista. Press `H` for a clear view.
+- For the misty river, open `J`, choose daylight and Valley mist, then select the gorge. For warm windows against grey cedars, choose Summer storm and the café view. Turn off MacBook Air Mode in Pause for the full lighting effects.
 - At a seat press `E` to sit, `R` to settle into the view, `F` to sip and `E` to stand. On the veranda press `L` near Mikan to sit quietly. At full trust use `E`.
 - Use `Shift+K` for film, then collect developed prints from the next morning’s bus parcel. Keep up to 24 pictures in the album and pin four upstairs. Use the upstairs desk to write a diary entry.
 - In `J`, choose automatic weather or hold a weather type. Lighting previews are independent. Relaxation slows both day and season to quarter speed. Menus and hidden tabs pause the simulation.
@@ -28,6 +30,15 @@ The [v2 plan](v2.md) follows the first year after leaving Tokyo. The game contin
 - `Tab` opens the pocket notebook (pantry strip, handwritten favors with charcoal SVG sketches, villagers, polaroid gallery) alongside **Seasons** and **Controls**.
 - `Esc` opens Pause & Settings (save status, Save now, camera sensitivity, FOV, volume, mute, head bob off by default, New game).
 - `T` cycle lighting · `C` advance season · `V` mute/unmute sound · `H` hide/show HUD.
+
+## Scenery streaming and performance
+
+- **F3** or **Pause → Performance panel** displays frame time, FPS, GPU time when supported, total calls and triangles across render passes, and scenery counts. A dash means GPU timing is unavailable or still pending. The panel is off by default.
+- **Pause → Adaptive quality** is optional. With sustained slow frames, it simplifies distant tree cells first. Two further steps can reduce the chosen pixel ratio to 90% and 80%. Recovery requires eight seconds of stable samples and changes have a four-second cooldown. Both graphics presets retain their original settings by default.
+- The queue uses 32 m cells, up to two seconds of velocity prediction, two in-flight generation requests and one batch attachment per frame. Nine metres of extra retention keeps loaded detail stable on reversals. The 2 ms check applies to starting speculative work. A synchronous job can take longer.
+- The game keeps roads, colliders, mountains and building silhouettes resident. It caches the small furnishing GLBs after their first visit. The renderer culls static forest cells and terrain strips independently for each camera, including shadow and reflection cameras.
+- The worker bakes the soil, stone, flagstone and dapple textures alongside model loading. It transfers buffers for seasonal trees, lane grass and fallen leaves. The garden uses the live road exclusion test on the main thread. Keep the Three.js core module available alongside the main Three.js module when packaging.
+- Run `node --no-warnings --test tests/*.test.mjs` for deterministic worker, streaming, save and graphics checks. For a live comparison use the same preset, resolution, season and camera direction. Walk from the café down Cedar Lane, visit the turnaround, creek and summit, then return. Watch for stale scenery after turning around or switching seasons.
 
 ## Running locally
 
@@ -52,13 +63,25 @@ Open `http://127.0.0.1:8174/` in a WebGL 2 browser. Stop with `Ctrl+C`. No bundl
 - `src/audio.js` — procedural Web Audio (wind, rain, creek babble, stove crackle, bus diesel idle & air brake hiss, scooter hum & brass bell, kettle rising pour, scoop, harvest, water, soup, sticky step creak, shutter click, sleep chime, morning birdsong, footsteps, wind chimes).
 - `src/walk.js`, `src/trail.js`, `src/light.js`, `src/evening.js`, `src/teahouse.js`, `src/assets.js` — Jolt collision (with `teleport`), terrain/foliage (kept clear of loop/garden/overlook), lighting & post-FX, weather/noren/steam, interior joinery, and glTF loader.
 - `src/seasons.js` draws the cherries at the café, along the trail and in the village. It shares the same branches across all four seasons, with hand-shaped clusters of flowers or leaves, a wind shader, spring petals and summer hydrangeas.
-- `src/streaming.js`, `src/sim-worker.js` — a worker checks sector distances and nearby window lights. The scenery queue creates up to one batch per frame, prioritizes nearby chunks and releases their instance buffers nine metres beyond the load radius. Roads, tree colliders and building shells stay resident.
+- `src/streaming.js` and `src/sim-worker.js` handle spatial indexing, worker scheduling, sector visibility and window lights.
+- `src/scenery-worker.js`, `src/scenery-data.js`, `src/terrain-data.js` and `src/ground.js` share deterministic generators between the worker and synchronous fallback.
+- `src/performance.js` handles adaptive quality and the optional performance panel.
+
+## Valley rendering and motion
+
+The cedar trail runs from the café terrace to the bus turnaround. For the strongest dappled light, choose clear autumn daylight in `J` and walk downhill. `src/forest.js` builds the ridged cedar trunks, exposed roots and folded leaf litter. The leaves thin out in spring and summer and disappear in winter. The light projection and mossy flagstone material are in `src/surfaces.js`. The village retains its smaller paving pattern.
+
+- `src/surfaces.js` bakes seamless Perlin patches, bumps and grain plus a paving height field into repeating roughness and normal maps. A second UV set keeps these separate from the painted contact shade. Wetness varies with the weather. A minimum-distance filter spaces tufts and trees.
+- `src/light.js` snaps the sun target to shadow texels in light space. Full mode extracts HDR highlights before blurring, computes ambient occlusion and integrates distance mist along camera rays before ACES. Both profiles use backlit foliage and a warm Fresnel edge on the Shiba.
+- `src/water.js` draws the creek and gorge as separate horizontal planes. Each visible channel has a half-resolution mirror in Full mode. The fragment shader estimates bed depth from distance to each bank for refraction and caustics. Mirror cameras exclude all reflective surfaces.
+- `src/motion.js` models drag and rolling friction, and uses a downward ray to place the bobber. The cast follows a ballistic arc, bounces and settles on a damped spring. The Shiba turns toward its moving target with quaternion interpolation.
+- Run `node --test tests/*.test.mjs` for the calendar, motion, surface and render setup checks. The render tests use a simulated renderer and do not measure GPU performance.
 
 ## Performance & MacBook Air Mode
 
 - **MacBook Air Mode (`macAirMode: true` by default, toggleable in `Esc` Pause)**: Built specifically for fanless MacBook Air M2 laptops. When active it enables:
   - Direct-to-screen rendering in `src/light.js` (bypasses `HalfFloatType` offscreen buffer, per-frame `generateMipmaps`, 12-tap AO/blur/glow shader, and 10-step volumetric mist loop).
-  - Lightweight glossy puddle instead of the planar `Reflector` second scene render in rainy village blue hour.
+  - Sky-tinted water, ripples, depth-faded caustics and a glossy puddle without additional planar reflection passes.
   - `1024×1024` shadow map (`2048×2048` in Full mode), native canvas antialiasing where supported, low-power GPU preference and a 60 FPS cap. Default DPR caps are 1× in Air mode and 1.5× in Full mode.
   - The scenery queue covers six grass patches, six extra grass layers for Full mode, six outlying groves and five sets of roof tiles. The closest café trees are always present. Deterministic seeds keep plants in place when revisiting a patch.
   - GPU vertex-shader rain/snow in `src/evening.js` (zero CPU loop or buffer uploads, draw range capped at `900` streaks in MacBook Air Mode) and half-rate (~12.5 Hz) noren cloth/normal updates.

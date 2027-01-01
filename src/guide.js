@@ -83,6 +83,7 @@ const BINDINGS = [
   ['O', 'Quick-toggle the café open or closed'],
   ['B / Space', 'Ring the scooter’s brass bell while riding'],
   ['P', 'Whistle for the Shiba to follow'],
+  ['G', 'Café → blue bridge → river gorge → return · Esc exits'],
   ['K', 'Take a valley photograph (hangs upstairs)'],
   ['Shift + K', 'Expose film and collect prints at the bus shelter next morning'],
   ['M', 'Raise or lower the folded bus-route map'],
@@ -94,6 +95,7 @@ const BINDINGS = [
   ['R', 'Relax or return while seated · F to sip · E to stand'],
   ['L', 'Feed a split log at the stove, or swap wall slot upstairs'],
   ['H', 'Hide or show the HUD'],
+  ['F3', 'Toggle frame, GPU and scenery statistics'],
   ['?', 'Open this controls sheet'],
   ['Esc', 'Pause, save status, FOV, sensitivity & sound'],
 ];
@@ -190,6 +192,8 @@ export function createGuide({
   const fpsVal = document.getElementById('fpsVal');
   const dprSelect = document.getElementById('dprSelect');
   const dprVal = document.getElementById('dprVal');
+  const adaptiveCheck = document.getElementById('adaptiveCheck');
+  const perfCheck = document.getElementById('perfCheck');
   const airCheck = document.getElementById('airCheck');
   const muteCheck = document.getElementById('muteCheck');
   const motionCheck = document.getElementById('motionCheck');
@@ -476,6 +480,8 @@ export function createGuide({
     fpsVal.textContent = String(s.fpsCap || 60);
     dprSelect.value = String(s.dprCap || 1.5);
     dprVal.textContent = `${s.dprCap || 1.5}×`;
+    adaptiveCheck.checked = Boolean(s.adaptiveQuality);
+    perfCheck.checked = Boolean(s.performancePanel);
     airCheck.checked = Boolean(s.macAirMode);
     muteCheck.checked = Boolean(s.muted);
     motionCheck.checked = Boolean(s.reduceMotion);
@@ -522,6 +528,8 @@ export function createGuide({
   ambRange.oninput = () => { onSettingsChange?.({ ambienceVolume: Number(ambRange.value) }); syncSettingsUI(); };
   fpsSelect.onchange = () => { onSettingsChange?.({ fpsCap: Number(fpsSelect.value) }); syncSettingsUI(); };
   dprSelect.onchange = () => { onSettingsChange?.({ dprCap: Number(dprSelect.value) }); syncSettingsUI(); };
+  adaptiveCheck.onchange = () => onSettingsChange?.({adaptiveQuality:adaptiveCheck.checked});
+  perfCheck.onchange = () => onSettingsChange?.({performancePanel:perfCheck.checked});
   airCheck.onchange = () => {
     const on = airCheck.checked;
     onSettingsChange?.({ macAirMode: on, fpsCap: 60, dprCap: on ? 1.0 : 1.5 });

@@ -188,11 +188,14 @@ export function createFurnishings(scene, blocks, ground, streamer, onReady) {
     }
   }
   let next = 0;
-  return (x,z,time) => {
+  return (x,z,time,vx=0,vz=0) => {
     if (time < next) return;
     next = time + .2;
     for (const area of areas) {
-      if (area.retry > time || Math.hypot(x-area.x,z-area.z) > area.radius) continue;
+      if (area.retry > time) continue;
+      const distance=Math.hypot(x-area.x,z-area.z);
+      const predicted=Math.hypot(x+2*vx-area.x,z+2*vz-area.z);
+      if (distance>area.radius && (vx*vx+vz*vz>144 || predicted>area.radius)) continue;
       area.retry = Infinity;
       void load(area);
     }

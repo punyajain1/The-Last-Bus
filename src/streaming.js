@@ -1,4 +1,4 @@
-import { InstancedMesh } from 'three';
+import { InstancedMesh, InstancedBufferAttribute } from 'three';
 // Sector/chunk streaming controller, reusable object pools, and Web Worker bridge.
 
 export function createObjectPool(factory, reset, initialSize = 8) {
@@ -36,7 +36,8 @@ export function createStreamer({ houses, villageOffset }) {
   let workerReady = false;
 
   try {
-    worker = new Worker('./src/sim-worker.js', { type: 'module' });
+    worker = new Worker(new URL('./sim-worker.js',import.meta.url), { type: 'module' });
+    worker.onerror=worker.onmessageerror=()=>{worker?.terminate();worker=null;workerReady=false;};
     worker.onmessage = (e) => {
       const msg = e.data;
       if (!msg) return;
@@ -130,55 +131,194 @@ export function createStreamer({ houses, villageOffset }) {
   };
 }
 
-// Gameplay and collision shapes stay resident. Build one nearby scenery batch per
-// frame and keep a wider retirement radius so riding back and forth doesn't churn.
-export function createSceneryQueue(scene) {
-  const jobs = [];
-  function add(x, z, radius, build, enabled = () => true) {
-    jobs.push({x, z, radius, build, enabled, group: null});
+// Reuse the transferred storage directly. Only these per-batch attributes
+// belong to the queue. Geometry, shader programs and textures are shared.
+export function instances(geometry,material,{matrices,colors}){
+  const mesh=new InstancedMesh(geometry,material,0);
+  mesh.instanceMatrix=new InstancedBufferAttribute(matrices,16);
+  mesh.count=mesh.instanceMatrix.count;
+  if(colors)mesh.instanceColor=new InstancedBufferAttribute(colors,3);
+  return mesh;
+}
+
+export const CELL=32;
+const cellKey=(i,j)=>i*65536+j;
+
+export function createGenerator(){
+  let worker,serial=0;
+  const waiting=new Map();
+  function stop(){
+    worker?.terminate();
+    worker=null;
+    for(const {timer,resolve} of waiting.values()){
+      clearTimeout(timer);
+      resolve(undefined);
+    }
+    waiting.clear();
   }
-  function release(job) {
-    scene.remove(job.group);
-    // Instance attributes belong to the batch. Geometry and materials are shared.
-    job.group.traverse(o => { if (o.isInstancedMesh) o.dispose(); });
-    job.group = null;
-  }
-  function update(x, z) {
-    let next, best = Infinity;
-    for (const job of jobs) {
-      const d = job.enabled() ? Math.hypot(job.x - x, job.z - z) : Infinity;
-      if (job.group) {
-        if (d > job.radius + 9) release(job);
-      } else if (d < job.radius && d / job.radius < best) {
-        best = d / job.radius;
-        next = job;
+  try{
+    worker=new Worker(new URL('./scenery-worker.js',import.meta.url),{type:'module'});
+    worker.onerror=worker.onmessageerror=stop;
+    worker.onmessage=({data:{token,result}})=>{
+      const job=waiting.get(token);
+      if(!job)return;
+      clearTimeout(job.timer);
+      waiting.delete(token);
+      job.resolve(result);
+    };
+  }catch{stop();}
+  return {
+    get available(){return Boolean(worker);},
+    run(task){
+      if(!worker)return Promise.resolve(undefined);
+      return new Promise(resolve=>{
+        const token=++serial;
+        waiting.set(token,{resolve,timer:setTimeout(stop,task.type==='surfaces'?6000:2000)});
+        try{worker.postMessage({token,task});}catch{stop();}
+      });
+    },
+    stop
+  };
+}
+
+// Each job is indexed by every cell touching its retirement radius. Only the
+// current cell, predicted cell and previously active jobs need attention.
+export function createSceneryQueue(scene,generator){
+  const grid=new Map(), active=new Set(), candidates=new Set();
+  let total=0,pending=0,work=false,disposed=false,lastCost=0;
+  const cell=v=>Math.floor(v/CELL);
+  function add(x,z,radius,build,enabled=()=>true,task=null){
+    const limit=radius+9;
+    const job={x,z,radius,limit,build,enabled,task,group:null,token:0};
+    total++;
+    for(let i=cell(x-limit);i<=cell(x+limit);i++){
+      for(let j=cell(z-limit);j<=cell(z+limit);j++){
+        const key=cellKey(i,j);
+        if(!grid.has(key))grid.set(key,[]);
+        grid.get(key).push(job);
       }
     }
-    if (next) {
-      next.group = next.build();
-      scene.add(next.group);
-    }
+    return job;
   }
-  return {add, update, stats: () => jobs.filter(j => j.group).length + '/' + jobs.length};
+  function retire(job){
+    job.token++;
+    job.waiting=false;
+    job.data=undefined;
+    if(job.group){
+      scene.remove(job.group);
+      job.group.traverse(o=>{if(o.isInstancedMesh)o.dispose();});
+      job.group=null;
+    }
+    active.delete(job);
+  }
+  function prepare(job){
+    const ticket=++job.token;
+    job.waiting=true;
+    active.add(job);
+    pending++;
+    generator.run(job.task).then(data=>{
+      pending--;
+      if(job.token!==ticket)return;
+      job.waiting=false;
+      job.data=data;
+    });
+  }
+  function nearby(x,z){
+    const jobs=grid.get(cellKey(cell(x),cell(z)));
+    if(jobs)for(const job of jobs)candidates.add(job);
+  }
+  function update(x,z,vx=0,vz=0){
+    if(disposed)return;
+    const start=performance.now();
+    // Two seconds at the current velocity. Ignore teleports and camera cuts.
+    const lead=vx*vx+vz*vz<=12*12?2:0;
+    const px=x+vx*lead,pz=z+vz*lead;
+    candidates.clear();
+    nearby(x,z);
+    if(vx||vz)nearby(px,pz);
+    for(const job of active)candidates.add(job);
+    let build,worker,best=Infinity,priority=Infinity;
+    work=false;
+    for(const job of candidates){
+      const d=Math.hypot(job.x-x,job.z-z);
+      const ahead=Math.hypot(job.x-px,job.z-pz);
+      const near=d<job.radius,preload=ahead<job.radius;
+      const loaded=job.group?.visible;
+      if(!job.enabled()||(!near&&!preload&&!(loaded&&d<=job.limit))){
+        if(active.has(job))retire(job);
+        continue;
+      }
+      if(job.group){
+        job.group.visible=near||(loaded&&d<=job.limit);
+        continue;
+      }
+      work=true;
+      if(job.waiting)continue;
+      const score=near?d/job.radius:1+ahead/job.radius;
+      if(job.task&&generator?.available&&!job.data){
+        if(score<priority){worker=job;priority=score;}
+      }else if(score<best){build=job;best=score;}
+    }
+    if(worker&&pending<2)prepare(worker);
+    // Soft budget. Never starve required work if the device is overloaded.
+    if(build&&(best<1||performance.now()-start<2)){
+      build.group=build.build(build.data);
+      build.data=undefined;
+      build.group.visible=best<1;
+      active.add(build);
+      scene.add(build.group);
+    }
+    lastCost=performance.now()-start;
+  }
+  function stats(){
+    const cells=new Set();
+    let visible=0,ready=0;
+    for(const job of active){
+      if(!job.group)continue;
+      ready++;
+      if(job.group.visible)visible++;
+      cells.add(cellKey(cell(job.x),cell(job.z)));
+    }
+    return {cells:cells.size,visible,ready,total,pending,worker:!!generator?.available,ms:lastCost};
+  }
+  return {add,update,stats,get busy(){return work;},dispose(){
+    disposed=true;
+    for(const job of active)retire(job);
+    candidates.clear();
+    grid.clear();
+    generator?.stop();
+  }};
 }
 
 // Collapse repeated timber, posts, slats and window frames by material and area.
 // Only stationary, unparented boxes made with the architecture helper qualify.
 export function batchArchitecture(scene, cube) {
   const groups = new Map();
+  let neutral;
   for (const obj of scene.children) {
     if (obj.geometry !== cube || obj.isInstancedMesh || !obj.visible) continue;
     const {x,z} = obj.position;
-    const key = [obj.material.id, Math.floor((x+10)/20), Math.floor((z+6)/20)].join(':');
+    const material=obj.material;
+    // Paint-only variants of the same builder material can share a draw.
+    // Keep timber maps, emissive windows and custom materials separate.
+    const plain=material.userData.architecture&&!material.map&&!material.normalMap&&
+      !material.roughnessMap&&!material.emissive.getHex()&&material.roughness===1;
+    if(plain&&!neutral){
+      neutral=material.clone();
+      neutral.color.set(0xffffff);
+    }
+    const key = [plain?'paint':material.id,Math.floor((x+10)/20),Math.floor((z+6)/20)].join(':');
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(obj);
   }
-  for (const list of groups.values()) {
-    if (list.length < 3) continue;
-    const batch = new InstancedMesh(cube, list[0].material, list.length);
+  for (const [key,list] of groups) {
+    if (list.length < 2) continue;
+    const paint=key.startsWith('paint:');
+    const batch = new InstancedMesh(cube, paint?neutral:list[0].material, list.length);
     list.forEach((obj,i) => {
       obj.updateMatrix();
       batch.setMatrixAt(i, obj.matrix);
+      if(paint)batch.setColorAt(i,obj.material.color);
       scene.remove(obj);
     });
     batch.castShadow = batch.receiveShadow = true;

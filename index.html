@@ -93,6 +93,7 @@
       <button id="stairsBtn" hidden>↓ Go downstairs</button>
       <button id="service">O · Open café</button>
       <button id="callDog">P · Whistle</button>
+      <button id="vistaBtn">G · Vista</button>
       <button id="photoBtn">K · Photo</button>
       <button id="mapBtn"><kbd>M</kbd> Map</button>
       <button id="journalBtn"><kbd>Tab</kbd> Notebook</button>
@@ -237,12 +238,16 @@
   <button id="closeKeyLetter" type="button">Keep the keys</button>
 </dialog>
 
+<pre id="performancePanel" hidden aria-label="Frame statistics"></pre>
+
 <!-- Escape pause & accessibility settings -->
 <dialog id="pause" aria-label="Pause and settings">
   <header><span>LAST BUS CAFÉ　 /　 PAUSED</span><button id="closePause" aria-label="Resume">×</button></header>
   <div class="pauseBody">
     <div class="saveRow"><span id="saveStatus">Saved · Day 1</span><button id="saveNowBtn">Save now</button></div>
-    <label class="settingRow checkRow airRow"><span><strong>MacBook Air Mode</strong><small>Cool &amp; smooth: direct rendering, 60 FPS cap, 1.0× DPR, chunked grass, GPU rain, fewer lights &amp; idle freeze</small></span><input id="airCheck" type="checkbox" checked></label>
+    <label class="settingRow checkRow airRow"><span><strong>MacBook Air Mode</strong><small>60 FPS cap, lighter grass and water. Turn off for reflections, bloom and volumetric mist.</small></span><input id="airCheck" type="checkbox" checked></label>
+    <label class="settingRow checkRow airRow"><span><strong>Adaptive quality</strong><small>When frames stay slow, simplify distant trees first, then reduce resolution by up to 20%. Restores automatically.</small></span><input id="adaptiveCheck" type="checkbox"></label>
+    <label class="settingRow checkRow"><span>Performance panel · F3</span><input id="perfCheck" type="checkbox"></label>
     <label class="settingRow"><span>Camera sensitivity</span><input id="sensRange" type="range" min="0.4" max="2.2" step="0.1" value="1"><em id="sensVal">1.0×</em></label>
     <label class="settingRow"><span>Field of view</span><input id="fovRange" type="range" min="55" max="85" step="1" value="66"><em id="fovVal">66°</em></label>
     <label class="settingRow"><span>Sound volume</span><input id="volRange" type="range" min="0" max="1" step="0.05" value="0.72"><em id="volVal">72%</em></label>

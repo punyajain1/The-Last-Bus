@@ -1,3 +1,5 @@
+import {landscape} from './surfaces.js';
+import {fishingFloat} from './motion.js';
 import * as T from 'three';
 import { batchArchitecture } from './streaming.js';
 import { steam } from './evening.js';
@@ -30,7 +32,7 @@ export function mountainRise(x,z) {
   return (4.2*ramp(92,102.5)+4.4*ramp(106.5,112.5))*shoulders;
 }
 
-export function buildValleyExt({ scene, box, lettering, ground, state, streamer, cube }) {
+export function buildValleyExt({ scene, box, lettering, ground, state, streamer, cube, creek }) {
   // Keep the collision shapes resident while the worker hides far detail.
   let first=scene.children.length;
   function finishArea(sector) {
@@ -92,6 +94,12 @@ export function buildValleyExt({ scene, box, lettering, ground, state, streamer,
   const castLine = new T.Group();
   const rodMesh = put(castLine, new T.CylinderGeometry(0.012, 0.022, 1.9, 6), 0x845b43, -6.2, pierY + 0.95, -66.4, 0.95, 0, 0);
   const bobber = put(castLine, new T.SphereGeometry(0.075, 10, 8), 0xc73c28, -6.2, -8.88, -64.9);
+  const rodTip=new T.Vector3(0,.95,0).applyQuaternion(rodMesh.quaternion).add(rodMesh.position);
+  const float=fishingFloat(creek,rodTip,new T.Vector3(-6.2,-6,-64.9));
+  const line=new T.BufferGeometry().setFromPoints([rodTip,bobber.position]);
+  const thread=new T.Line(line,new T.LineBasicMaterial({color:0xe8dfbd,transparent:true,opacity:.64}));
+  thread.frustumCulled=false;
+  castLine.add(thread);
   rodMesh.castShadow = false;
   castLine.visible = false;
   scene.add(castLine);
@@ -339,7 +347,7 @@ export function buildValleyExt({ scene, box, lettering, ground, state, streamer,
   terrain.setIndex(indices);
   terrain.computeVertexNormals();
   const hillside=new T.Mesh(terrain,new T.MeshLambertMaterial({vertexColors:true}));
-  hillside.receiveShadow=true;
+  landscape(hillside).vertexColors=true;
   scene.add(hillside);
   box(-2.5, loY + 0.12, -104.5, 5.0, 0.24, 4.2, 0x8b623f);
   // Leave the centre of the lookout clear for the ascent.
@@ -380,15 +388,18 @@ export function buildValleyExt({ scene, box, lettering, ground, state, streamer,
 
     if (curState.worldExt?.fishingCast === 'waiting') {
       castTimer += dt;
-      bobber.position.y = -8.88 + Math.sin(time * 3) * 0.025;
       if (castTimer > 3.5) {
         curState.worldExt.fishingCast = 'bite';
         castTimer = 0;
       }
-    } else if (curState.worldExt?.fishingCast === 'bite') {
-      bobber.position.y = -8.88 + Math.sin(time * 14) * 0.06;
     }
-    castLine.visible = curState.worldExt?.fishingCast !== 'idle';
+    const stage=curState.worldExt.fishingCast;
+    castLine.visible=stage!=='idle';
+    if(castLine.visible){
+      float.update(bobber.position,dt,time,stage==='bite');
+      line.attributes.position.setXYZ(1,...bobber.position);
+      line.attributes.position.needsUpdate=true;
+    }
   }
 
   function getInteractable({ x, z, floor, curState, announce, play, persist, syncGuide, unlockDecor, rest }) {
@@ -401,6 +412,7 @@ export function buildValleyExt({ scene, box, lettering, ground, state, streamer,
         return {
           prompt: 'E  ·  Cast fishing line into the creek',
           action: () => {
+            if(!float.cast(bobber.position))return;
             curState.worldExt.fishingCast = 'waiting';
             castTimer = 0;
             play?.('water');

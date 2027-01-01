@@ -456,3 +456,15 @@ body.resting #help { max-width:92vw; }
 .wallSlot img { display:block; width:100%; aspect-ratio:1.6; object-fit:contain; margin-top:4px; }
 .wallSlot img[hidden], #diaryStatus:empty { display:none; }
 #diaryStatus { color:#795237; font:italic 14px Georgia,serif; }
+
+body.vista :is(.location, .comp, #dot, #help, #radioCaption, .actions > :not(#vistaBtn, #photoBtn)) {
+  display: none;
+}
+
+#performancePanel {
+  position: fixed; z-index: 90; left: 14px; bottom: 64px;
+  margin: 0; padding: 10px 13px; border-radius: 6px;
+  color: #f9f3dc; background: #10231fdf; border: 1px solid #e9f2d84d;
+  font: 11px/1.55 ui-monospace, SFMono-Regular, monospace;
+  pointer-events: none; user-select: none;
+}

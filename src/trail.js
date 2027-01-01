@@ -1,3 +1,7 @@
+import {grassData,leafData} from './scenery-data.js';
+import {instances} from './streaming.js';
+import {cedarTrunk,rootNetwork,fallenLeaf} from './forest.js';
+import {backlight,dapple,forestLight} from './surfaces.js';
 import * as T from 'three';
 
 // Curved cedar sprays. The thin lobes catch light along the edge of each tier.
@@ -29,7 +33,7 @@ function cedarSpray(steps){
 }
 
 export function makeTrail(scene, queue, path, ground, rim, rand, blocks, isClear = () => true) {
-  const tips=[], rocks=[], trunks=[], powder=[];
+  const tips=[], rocks=[], trunks=[], powder=[], elders=[];
   const groves = new Map();
   const transform=new T.Object3D();
   function put(rows,x,y,z,width,height,depth,color,yaw=0,tilt=0){
@@ -45,6 +49,8 @@ export function makeTrail(scene, queue, path, ground, rim, rand, blocks, isClear
       mesh.setMatrixAt(i,matrix);
       mesh.setColorAt(i,new T.Color(tint));
     });
+    mesh.castShadow=mesh.receiveShadow=true;
+    material.userData.forest=true;
     mesh.computeBoundingSphere();
     mesh.frustumCulled=true;
     scene.add(mesh);
@@ -54,15 +60,24 @@ export function makeTrail(scene, queue, path, ground, rim, rand, blocks, isClear
   // The fingers of each bough droop independently around a tapered trunk.
   function cedar(i,x,z,height,random,edge=false){
     const y=ground(x,z);
-    const key = Math.floor((z+4)/10);
-    if (!groves.has(key)) groves.set(key, []);
-    const branches=groves.get(key);
-    put(trunks,x,y+height*.46,z,.15,height,.15,0x564234);
-    if(!edge)blocks.push([x,z,.45,.45]);
+    const strip=Math.floor((z+4)/10);
+    const key=strip*16+Math.floor(x/8);
+    if(!groves.has(key))groves.set(key,{rows:[],z:strip*10+1});
+    const branches=groves.get(key).rows;
+    // Keep the veranda and window trees slender. The older trees along
+    // the lane have broader trunks and a more continuous crown overhead.
+    const old=i<62;
+    const radius=old ? .23+.32*T.MathUtils.smoothstep(height,6,16) : .15;
+    if(old){
+      elders.push({x,z,radius});
+      height*=1.19;
+    }
+    put(trunks,x,y+height*.46,z,radius,height,radius,0x85674e,i*1.21);
+    if(!edge)blocks.push([x,z,radius+.3,radius+.3]);
     const top=.55+Math.sin(i*37)*.17;
     put(tips,x,y+height*.995,z,top,height*.19,top,0x255951,i);
     for(let tier=0;tier<10;tier++){
-      const spread=(1-tier*.085)*height*.156;
+      const spread=(1-tier*.085)*height*(old ? .205 : .156);
       for(let j=0;j<8;j++){
         const angle=j*Math.PI/4+tier*2.4+random()*.4;
         // Keep even the widest lower branches clear of the café walls.
@@ -71,7 +86,7 @@ export function makeTrail(scene, queue, path, ground, rim, rand, blocks, isClear
         const bx=x+Math.cos(angle)*radius*.7,bz=z-Math.sin(angle)*radius*.7;
         const by=y+height*(.31+tier*.073)+random()*.34;
         const tilt=-.18-random()*.49;
-        put(branches,bx,by,bz,radius,.22+radius*.15,radius*.39,[0x216561,0x277f7e,0x338781][j%3],angle,tilt);
+        put(branches,bx,by,bz,radius,.22+radius*.15,radius*.39,[0x244538,0x36644b,0x477954][(j+tier)%3],angle,tilt);
         if(j%2===0)put(powder,bx,by+.17,bz,radius*.96,.17+radius*.13,radius*.37,0xe4f1fa,angle,tilt);
       }
     }
@@ -113,6 +128,13 @@ export function makeTrail(scene, queue, path, ground, rim, rand, blocks, isClear
     blades.push(x-.02,0,z-.01,x+.02,0,z+.01,x*1.6+.07,.45+rand()*.55,z*1.42);
   }
   const tuft=new T.BufferGeometry();
+  // Less skylight reaches the roots and the ground between blades.
+  const rootColors=[];
+  for(let i=0;i<blades.length;i+=3){
+    const value=blades[i+1]>0?1.17:.37;
+    rootColors.push(value,value,value);
+  }
+  tuft.setAttribute('color',new T.Float32BufferAttribute(rootColors,3));
   tuft.setAttribute('position',new T.Float32BufferAttribute(blades,3));
   tuft.computeVertexNormals();
   for(let i=0;i<1100;i++){
@@ -122,19 +144,43 @@ export function makeTrail(scene, queue, path, ground, rim, rand, blocks, isClear
     put(rocks,x,ground(x,z)+.033,z,r,r*.29,r*.76,i%2?0x936f50:0xb39973,i);
   }
   const leaders=group(tips,new T.ConeGeometry(1,1,7));
-  const stones=group(rocks,new T.IcosahedronGeometry(1,0));
-  group(trunks,new T.CylinderGeometry(.34,1,1,7));
+  backlight(leaders.material);
+  const stones=group(rocks,new T.IcosahedronGeometry(1,0),new T.MeshStandardMaterial({roughness:.94}));
+  dapple(stones.material);
+  const bark=dapple(new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide}));
+  group(trunks,cedarTrunk(),bark);
+  const roots=new T.Mesh(rootNetwork(elders,ground,path,rim),bark);
+  roots.name='Old cedar roots';
+  roots.receiveShadow=roots.castShadow=true;
+  scene.add(roots);
+  const leaf=fallenLeaf();
+  const leafMat=dapple(new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true}));
+  let leafFraction=1;
+  const litter=queue.add(3,-23,54,data=>{
+    const mesh=instances(leaf,leafMat,data??leafData({path,ground,rim}));
+    mesh.name='Cedar lane leaf litter';
+    mesh.receiveShadow=true;
+    mesh.computeBoundingSphere();
+    mesh.count=Math.floor(mesh.instanceMatrix.count*leafFraction);
+    return mesh;
+  },()=>leafFraction>0,{type:'leaves'});
   const snow=group(powder,new T.IcosahedronGeometry(1,0));
   // Keep the same branch silhouettes but spend fewer vertices far down the path.
   const sprays=[], detailed=cedarSpray(14), simple=cedarSpray(6);
   const boughMat=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
-  for(const [key,rows] of groves){
+  backlight(boughMat);
+  for(const {rows,z} of groves.values()){
     const mesh=group(rows,simple,boughMat);
+    // Bound both LODs so the detailed tips never disappear at the edge.
+    const bounds=mesh.boundingSphere.clone();
+    mesh.geometry=detailed;
+    mesh.computeBoundingSphere();
+    mesh.boundingSphere.union(bounds);
     mesh.renderOrder=2;
-    sprays.push({mesh,z:key*10+1});
+    sprays.push({mesh,z});
   }
   let lite=true;
-  const grassMat=new T.MeshLambertMaterial({side:T.DoubleSide});
+  const grassMat=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
   const extraGrass=grassMat.clone();
   const breeze={value:new T.Vector2()};
   for(const material of [grassMat,extraGrass]){
@@ -145,45 +191,31 @@ export function makeTrail(scene, queue, path, ground, rim, rand, blocks, isClear
         float gust=sin(breeze.x*1.8+instanceMatrix[3].x*.74+instanceMatrix[3].z);
         transformed.x+=max(0.,position.y)*(.12+.18*gust)*breeze.y;`);
     };
+    dapple(backlight(material));
   }
 
   // Deterministic eight-metre strips. The first fifth of each patch is its
   // lightweight layer. Higher density fills in separately in full mode.
-  function patch(id,extra){
-    const garden=id===5;
-    let seed=14207+id*809+(extra?23:0);
-    const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-    const count=(garden?480:592)*(extra?4:1);
-    const mesh=new T.InstancedMesh(tuft,extra?extraGrass:grassMat,count);
-    const tint=new T.Color();
-    let n=0;
-    for(let i=0;i<count;i++){
-      const z=garden?-4+random()*20:-3-(id+random())*8.2;
-      const distance=1.7+random()**1.7*5;
-      const x=garden?4.6+random()*5.3:path(z)+(i%2?1:-1)*distance;
-      if(x<rim(z)+.4||(garden&&!isClear(x,z)))continue;
-      const h=(.21+random()*.4)*Math.min(1,distance-1.55);
-      transform.position.set(x,ground(x,z)+.025,z);
-      transform.rotation.set(0,i,0);
-      const w=extra?1:1.4;
-      transform.scale.set(w,h,w);
-      transform.updateMatrix();
-      mesh.setMatrixAt(n,transform.matrix);
-      mesh.setColorAt(n++,tint.setScalar(.52+random()*.6));
-    }
-    mesh.count=n;
-    mesh.receiveShadow=true;
-    return mesh;
-  }
   for(let id=0;id<6;id++){
     const z=id===5?6:-7.1-id*8.2;
     const x=id===5?7:path(z);
-    queue.add(x,z,26,()=>patch(id,false),()=>grassMat.visible);
-    queue.add(x,z,20,()=>patch(id,true),()=>extraGrass.visible);
+    for(const extra of [false,true]){
+      const mat=extra?extraGrass:grassMat;
+      // The garden alone depends on the live road and building exclusion test.
+      queue.add(x,z,extra?20:26,data=>{
+        const mesh=instances(tuft,mat,data??grassData(id,extra,{path,ground,rim},isClear));
+        mesh.receiveShadow=true;
+        return mesh;
+      },()=>mat.visible,id===5?null:{type:'grass',id,extra});
+    }
   }
   function season(index,lowPower){
     lite=lowPower;
     snow.visible=index===1;
+    forestLight.snowCover.value=Number(snow.visible);
+    leafFraction=[1,0,.29,.39][index]*(lite ? .7 : 1);
+    if(litter.group)litter.group.count=Math.floor(litter.group.instanceMatrix.count*leafFraction);
+    leafMat.color.set([0xffffff,0xffffff,0xb9ac83,0xa29965][index]);
     boughMat.color.set([0xc8dbce,0x9ab3ca,0xb6dbbd,0x91e292][index]);
     leaders.material.color.setScalar(snow.visible?2:1);
     grassMat.visible=!snow.visible;
@@ -191,13 +223,16 @@ export function makeTrail(scene, queue, path, ground, rim, rand, blocks, isClear
     grassMat.color.set([0xe8b45a,0xedfaff,0xc4d76b,0x79c64f][index]);
     extraGrass.color.copy(grassMat.color);
   }
-  function update(x,z,time,weather){
+  function update(x,z,time,weather,vx,vz){
     breeze.value.set(time,weather.wind);
-    stones.material.color.setScalar(1-weather.rain*.43);
+    const sway=.003+.006*weather.wind;
+    forestLight.windPhase.value.set(sway*Math.sin(time*.59),sway*.64*Math.cos(time*.77));
+    stones.material.color.setScalar(1-weather.rain*.36);
+    stones.material.roughness=.94-.61*weather.rain;
     for(const s of sprays){
       s.mesh.geometry=Math.abs(s.z-z)<(lite?11:22)?detailed:simple;
     }
-    queue.update(x,z);
+    queue.update(x,z,vx,vz);
   }
   return {season,update,stats:queue.stats};
 }

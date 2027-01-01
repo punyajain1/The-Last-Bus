@@ -1,3 +1,4 @@
+import {backlight} from './surfaces.js';
 import * as T from 'three';
 
 export function companion(scene, models, ground, rim, blocks = [], initialPuppy = null) {
@@ -6,8 +7,15 @@ export function companion(scene, models, ground, rim, blocks = [], initialPuppy 
   const actions = {};
   for (const clip of animations) actions[clip.name.split('|').pop()] = mixer.clipAction(clip);
   dog.scale.setScalar(0.236);
+  const coats=new Set();
+  const heading=new T.Quaternion(), up=new T.Vector3(0,1,0);
   dog.traverse((n) => {
     if (!n.isMesh) return;
+    n.castShadow=n.receiveShadow=true;
+    if(!coats.has(n.material)){
+      coats.add(n.material);
+      backlight(n.material,'rim');
+    }
     n.material.roughness = 0.88;
     n.material.metalness = 0;
     n.material.emissive.copy(n.material.color).multiplyScalar(0.17);
@@ -173,6 +181,7 @@ export function companion(scene, models, ground, rim, blocks = [], initialPuppy 
     const p = dog.position;
     const distance = Math.hypot(player.x - p.x, player.z - p.z);
     let walking = false;
+    let facing=dog.rotation.y;
     let budget = Math.min(dt, 0.24) * 4.2;
     while (steps.length && budget > 0 && distance > 1.35) {
       const dx = steps[0].x - p.x;
@@ -185,14 +194,15 @@ export function companion(scene, models, ground, rim, blocks = [], initialPuppy 
       const stride = Math.min(length, budget);
       p.x += (stride * dx) / length;
       p.z += (stride * dz) / length;
-      dog.rotation.y = Math.atan2(dx, dz);
+      facing = Math.atan2(dx, dz);
       budget -= stride;
       walking = true;
     }
     if (distance < 1.35) {
       steps.length = 0;
-      dog.rotation.y = Math.atan2(player.x - p.x, player.z - p.z);
+      facing = Math.atan2(player.x - p.x, player.z - p.z);
     }
+    dog.quaternion.slerp(heading.setFromAxisAngle(up,facing),1-Math.exp(-12*dt));
     keepClear(p);
     if (upstairs) {
       p.y = 4.22 + 0.05;
